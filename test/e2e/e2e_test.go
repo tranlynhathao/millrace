@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"image/jpeg"
+	"io"
+	"maps"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -242,6 +245,83 @@ func TestQueueOutage(t *testing.T) {
 		t.Fatalf("got %s (%s), want succeeded", done.State, done.Error)
 	}
 	t.Logf("finished %s after the queue came back", time.Since(back).Round(100*time.Millisecond))
+}
+
+// A job's trace is one chain, from the request through the queue to each step of the worker.
+func TestTrace(t *testing.T) {
+	jaeger := os.Getenv("E2E_TRACES")
+	if jaeger == "" {
+		t.Skip("E2E_TRACES is not set")
+	}
+	ctx := within(t, 2*time.Minute)
+	started := time.Now()
+	job := submit(ctx, t, "whole", photo("small", "img1.jpg"), photo("small", "img2.jpg"))
+	wait(ctx, t, job.ID)
+	want := map[string]string{"POST /v1/jobs": "", "publish": "POST /v1/jobs", "attempt": "publish",
+		"download": "attempt", "engine": "attempt", "upload": "attempt"}
+	var got map[string]string
+	for !maps.Equal(got, want) { // spans are sent in batches, a few seconds after they end
+		select {
+		case <-ctx.Done():
+			t.Fatalf("got spans and parents %v, want %v", got, want)
+		case <-time.After(500 * time.Millisecond):
+		}
+		got = spans(t, jaeger, started, job.ID)
+	}
+}
+
+// spans maps the name of each span in a job's trace to the name of its parent.
+func spans(t *testing.T, jaeger string, since time.Time, jobID string) map[string]string {
+	t.Helper()
+	query := url.Values{
+		"query.service_name":   {"millrace-worker"},
+		"query.num_traces":     {"50"},
+		"query.start_time_min": {since.Add(-time.Second).UTC().Format(time.RFC3339)},
+		"query.start_time_max": {time.Now().Add(time.Minute).UTC().Format(time.RFC3339)},
+	}
+	resp, err := http.Get(jaeger + "/api/v3/traces?" + query.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	type span struct {
+		TraceID, SpanID, ParentSpanID, Name string
+		Attributes                          []struct {
+			Key   string
+			Value struct{ StringValue string }
+		}
+	}
+	names, traces, trace := map[string]string{}, map[string][]span{}, ""
+	for dec := json.NewDecoder(resp.Body); ; {
+		var chunk struct {
+			Result struct {
+				ResourceSpans []struct{ ScopeSpans []struct{ Spans []span } }
+			}
+		}
+		if err := dec.Decode(&chunk); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatalf("jaeger answered %d: %v", resp.StatusCode, err)
+		}
+		for _, resource := range chunk.Result.ResourceSpans {
+			for _, scope := range resource.ScopeSpans {
+				for _, s := range scope.Spans {
+					names[s.SpanID] = s.Name
+					traces[s.TraceID] = append(traces[s.TraceID], s)
+					for _, a := range s.Attributes {
+						if a.Key == "job.id" && a.Value.StringValue == jobID {
+							trace = s.TraceID
+						}
+					}
+				}
+			}
+		}
+	}
+	parents := map[string]string{}
+	for _, s := range traces[trace] {
+		parents[s.Name] = names[s.ParentSpanID]
+	}
+	return parents
 }
 
 func TestWorkersScale(t *testing.T) {

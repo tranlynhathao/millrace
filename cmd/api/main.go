@@ -52,6 +52,15 @@ func run(log *slog.Logger) error {
 	defer stop()
 	startup, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	stopTracing, err := obs.StartTracing(startup, "api", log)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		stopTracing(flush)
+	}()
 
 	st, err := store.Open(startup, deps.DatabaseURL)
 	if err != nil {

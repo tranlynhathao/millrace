@@ -9,9 +9,12 @@ package relay
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tranlynhathao/millrace/internal/obs"
 	"github.com/tranlynhathao/millrace/internal/queue"
@@ -43,7 +46,14 @@ func (r *Relay) Run(ctx context.Context) {
 		n, err := r.Store.PublishOutbox(ctx, r.Batch, func(m store.OutboxMessage) error {
 			pubCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			return r.Queue.Publish(pubCtx, m.Subject, m.JobID.String(), m.Payload, m.Headers)
+			headers := map[string]string{}
+			maps.Copy(headers, m.Headers)
+			pubCtx, span := obs.Tracer.Start(obs.Extract(pubCtx, headers), "publish",
+				trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(attribute.String("job.id", m.JobID.String())))
+			obs.Inject(pubCtx, headers)
+			err := r.Queue.Publish(pubCtx, m.Subject, m.JobID.String(), m.Payload, headers)
+			obs.End(span, err)
+			return err
 		})
 		obs.OutboxPublished.Add(float64(n))
 		if err != nil && ctx.Err() == nil {

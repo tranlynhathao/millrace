@@ -15,6 +15,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/time/rate"
 
 	"github.com/tranlynhathao/millrace/internal/blob"
@@ -65,6 +68,13 @@ func (s *Server) observe(next http.Handler) http.Handler {
 			requestID = uuid.NewString()
 		}
 		rec.Header().Set("X-Request-Id", requestID)
+		probe := r.URL.Path == "/healthz" || r.URL.Path == "/readyz"
+		if !probe {
+			caller := obs.Extract(r.Context(), map[string]string{
+				"traceparent": r.Header.Get("traceparent"), "tracestate": r.Header.Get("tracestate")})
+			ctx, _ := obs.Tracer.Start(caller, r.Method, trace.WithSpanKind(trace.SpanKindServer))
+			r = r.WithContext(ctx)
+		}
 		defer func() {
 			if p := recover(); p != nil {
 				s.Log.Error("panic", "panic", p, "request_id", requestID)
@@ -75,9 +85,18 @@ func (s *Server) observe(next http.Handler) http.Handler {
 				route = "unmatched"
 			}
 			elapsed := time.Since(start)
+			if !probe {
+				span := trace.SpanFromContext(r.Context())
+				span.SetName(route) // known only now that the request was routed
+				span.SetAttributes(attribute.Int("http.response.status_code", rec.code))
+				if rec.code >= 500 {
+					span.SetStatus(codes.Error, http.StatusText(rec.code))
+				}
+				span.End()
+			}
 			obs.HTTPRequests.WithLabelValues(route, strconv.Itoa(rec.code)).Inc()
 			obs.HTTPDuration.WithLabelValues(route).Observe(elapsed.Seconds())
-			if route != "GET /healthz" && route != "GET /readyz" {
+			if !probe {
 				s.Log.Info("request", "route", route, "code", rec.code, "ms", elapsed.Milliseconds(), "request_id", requestID)
 			}
 		}()
@@ -193,7 +212,9 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		s.unavailable(w, err)
 		return
 	}
-	job, created, err := s.Store.CreateJob(r.Context(), who, idemKey, spec, s.MaxAttempts, traceHeaders(r))
+	headers := map[string]string{}
+	obs.Inject(r.Context(), headers) // the worker continues this trace
+	job, created, err := s.Store.CreateJob(r.Context(), who, idemKey, spec, s.MaxAttempts, headers)
 	if errors.Is(err, store.ErrIdempotencyMismatch) {
 		problem(w, http.StatusUnprocessableEntity, "idempotency key reused", "this key was used for a different request")
 		return
@@ -301,17 +322,6 @@ func (s *Server) unavailable(w http.ResponseWriter, err error) {
 	s.Log.Error("dependency", "err", err)
 	w.Header().Set("Retry-After", "2")
 	problem(w, http.StatusServiceUnavailable, "temporarily unavailable", "")
-}
-
-// traceHeaders carries the caller's W3C trace context to the worker.
-func traceHeaders(r *http.Request) map[string]string {
-	h := map[string]string{}
-	for _, k := range []string{"traceparent", "tracestate"} {
-		if v := r.Header.Get(k); v != "" {
-			h[k] = v
-		}
-	}
-	return h
 }
 
 // problem writes an RFC 9457 problem document.

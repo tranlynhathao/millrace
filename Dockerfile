@@ -1,6 +1,6 @@
 # Two images from one file: `--target api` and `--target worker`.
 
-FROM golang:1.27.3-bookworm AS go
+FROM golang:1.27.5-bookworm AS go
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download

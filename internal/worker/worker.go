@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/tranlynhathao/millrace/internal/blob"
 	"github.com/tranlynhathao/millrace/internal/engine"
@@ -104,7 +106,18 @@ func (w *Worker) handle(ctx context.Context, msg jetstream.Msg) {
 		_ = msg.Term()
 		return
 	}
+	ctx, span := obs.Tracer.Start(obs.ExtractMessage(ctx, msg.Headers()), "attempt",
+		trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithAttributes(attribute.String("job.id", m.JobID.String()), attribute.String("worker.id", w.ID)))
+	outcome := "not claimed"
+	defer func() {
+		span.SetAttributes(attribute.String("job.outcome", outcome))
+		span.End()
+	}()
 	log := w.Log.With("job_id", m.JobID)
+	if id := span.SpanContext().TraceID(); id.IsValid() {
+		log = log.With("trace_id", id.String())
+	}
 	job, claimed, err := w.Store.Claim(ctx, m.JobID, w.ID, w.Lease)
 	if err != nil {
 		log.Warn("claim", "err", err)
@@ -123,9 +136,17 @@ func (w *Worker) handle(ctx context.Context, msg jetstream.Msg) {
 		return
 	}
 	log = log.With("attempt", job.Attempts)
+	span.SetAttributes(attribute.Int("job.attempt", job.Attempts), attribute.Int64("job.epoch", job.Epoch))
+	log.Info("claimed", "epoch", job.Epoch)
+	count := func(result string) {
+		outcome = result
+		obs.JobsFinished.WithLabelValues(w.Class, result).Inc()
+	}
 	if job.Attempts > job.MaxAttempts {
 		// Earlier attempts never reported: each one killed its worker.
-		w.bury(ctx, log, msg, job)
+		if w.bury(ctx, log, msg, job) {
+			count("dead")
+		}
 		return
 	}
 	if job.Attempts == 1 && job.StartedAt != nil {
@@ -152,14 +173,14 @@ func (w *Worker) handle(ctx context.Context, msg jetstream.Msg) {
 	switch {
 	case lost.Load():
 		log.Warn("lease lost: another worker took the job over")
-		obs.JobsFinished.WithLabelValues(w.Class, "lost").Inc()
+		count("lost")
 	case ctx.Err() != nil:
 		if ok, err := w.Store.Release(finish, job.ID, job.Epoch); err != nil || !ok {
 			log.Warn("release", "err", err, "released", ok)
 		}
 		_ = msg.Nak()
 		log.Info("handed back unfinished")
-		obs.JobsFinished.WithLabelValues(w.Class, "released").Inc()
+		count("released")
 	case runErr == nil:
 		result, _ := json.Marshal(report) // a Report always marshals
 		if ok, err := w.Store.Succeed(finish, job.ID, job.Epoch, resultKey, result); err != nil {
@@ -170,7 +191,7 @@ func (w *Worker) handle(ctx context.Context, msg jetstream.Msg) {
 			log.Warn("success not recorded: the attempt was taken over")
 		}
 		_ = msg.Ack()
-		obs.JobsFinished.WithLabelValues(w.Class, "succeeded").Inc()
+		count("succeeded")
 		obs.JobLatency.WithLabelValues(w.Class).Observe(time.Since(job.CreatedAt).Seconds())
 		log.Info("succeeded", "size", report.Size, "stitch_ms", report.TimingsMS["stitch"])
 	case errors.As(runErr, &engErr) && engErr.Permanent:
@@ -180,7 +201,7 @@ func (w *Worker) handle(ctx context.Context, msg jetstream.Msg) {
 			return
 		}
 		_ = msg.Ack()
-		obs.JobsFinished.WithLabelValues(w.Class, "failed").Inc()
+		count("failed")
 		log.Info("failed", "kind", engErr.Kind, "err", engErr.Message)
 	default:
 		kind := "transient"
@@ -196,12 +217,12 @@ func (w *Worker) handle(ctx context.Context, msg jetstream.Msg) {
 		if state == jobs.Dead {
 			w.deadLetter(finish, log, job, kind, runErr.Error())
 			_ = msg.Term()
-			obs.JobsFinished.WithLabelValues(w.Class, "dead").Inc()
+			count("dead")
 			return
 		}
 		delay := backoff(job.Attempts)
 		_ = msg.NakWithDelay(delay)
-		obs.JobsFinished.WithLabelValues(w.Class, "retried").Inc()
+		count("retried")
 		log.Warn("will retry", "kind", kind, "err", runErr, "in", delay)
 	}
 }
@@ -245,7 +266,8 @@ func (w *Worker) execute(ctx context.Context, log *slog.Logger, job jobs.Job) (s
 	}
 	defer os.RemoveAll(dir)
 
-	start := time.Now()
+	took := map[string]int64{}
+	_, done := w.stage(ctx, "download", took)
 	paths := make([]string, len(job.Spec.Inputs))
 	errs := make([]error, len(job.Spec.Inputs))
 	var wg sync.WaitGroup
@@ -254,6 +276,7 @@ func (w *Worker) execute(ctx context.Context, log *slog.Logger, job jobs.Job) (s
 		wg.Go(func() { errs[i] = w.Blob.Download(ctx, key, paths[i]) })
 	}
 	wg.Wait()
+	done(errors.Join(errs...))
 	for _, err := range errs {
 		if errors.Is(err, blob.ErrNotFound) {
 			return "", engine.Report{}, &engine.Error{Permanent: true, Kind: "input_missing", Message: "an input photo no longer exists"}
@@ -262,36 +285,49 @@ func (w *Worker) execute(ctx context.Context, log *slog.Logger, job jobs.Job) (s
 			return "", engine.Report{}, fmt.Errorf("download: %w", err)
 		}
 	}
-	obs.JobStage.WithLabelValues(w.Class, "download").Observe(time.Since(start).Seconds())
 
-	start = time.Now()
+	engineCtx, done := w.stage(ctx, "engine", took)
 	out := filepath.Join(dir, "panorama.jpg")
-	report, err := w.Engine.Run(ctx, engine.Request{Version: job.Spec.Version, Mode: string(job.Spec.Mode), Inputs: paths, Output: out})
-	obs.JobStage.WithLabelValues(w.Class, "engine").Observe(time.Since(start).Seconds())
+	report, err := w.Engine.Run(engineCtx, engine.Request{Version: job.Spec.Version, Mode: string(job.Spec.Mode), Inputs: paths, Output: out})
+	done(err)
 	if err != nil {
 		return "", report, err
 	}
 
-	start = time.Now()
+	uploadCtx, done := w.stage(ctx, "upload", took)
 	key := fmt.Sprintf("results/%s/%d.jpg", job.ID, job.Epoch)
-	if err := w.Blob.Upload(ctx, key, out, "image/jpeg"); err != nil {
+	err = w.Blob.Upload(uploadCtx, key, out, "image/jpeg")
+	done(err)
+	if err != nil {
 		return "", report, fmt.Errorf("upload: %w", err)
 	}
-	obs.JobStage.WithLabelValues(w.Class, "upload").Observe(time.Since(start).Seconds())
-	log.Debug("executed", "report", report)
+	log.Info("executed", "ms", took)
 	return key, report, nil
 }
 
-func (w *Worker) bury(ctx context.Context, log *slog.Logger, msg jetstream.Msg, job jobs.Job) {
+// stage starts a step of an attempt, as a span and a metric; done ends it
+// and notes its milliseconds in took.
+func (w *Worker) stage(ctx context.Context, name string, took map[string]int64) (_ context.Context, done func(error)) {
+	start := time.Now()
+	ctx, span := obs.Tracer.Start(ctx, name)
+	return ctx, func(err error) {
+		elapsed := time.Since(start)
+		took[name] = elapsed.Milliseconds()
+		obs.JobStage.WithLabelValues(w.Class, name).Observe(elapsed.Seconds())
+		obs.End(span, err)
+	}
+}
+
+func (w *Worker) bury(ctx context.Context, log *slog.Logger, msg jetstream.Msg, job jobs.Job) bool {
 	message := fmt.Sprintf("%d attempts ended without a report; the job may crash its worker", job.Attempts-1)
 	if _, err := w.Store.Bury(ctx, job.ID, job.Epoch, message); err != nil {
 		log.Error("bury", "err", err)
 		_ = msg.NakWithDelay(5 * time.Second)
-		return
+		return false
 	}
 	w.deadLetter(ctx, log, job, "too_many_attempts", message)
 	_ = msg.Term()
-	obs.JobsFinished.WithLabelValues(w.Class, "dead").Inc()
+	return true
 }
 
 // deadLetter records a dead job on the dead stream for operators.

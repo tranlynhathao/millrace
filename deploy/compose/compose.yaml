@@ -9,6 +9,7 @@ x-deps: &deps
   S3_ACCESS_KEY: millrace-dev
   S3_SECRET_KEY: millrace-dev-secret
   LEASE: ${LEASE:-30s}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${TRACES_TO:-} # set by `make monitoring`
 
 services:
   postgres:
@@ -75,6 +76,11 @@ services:
     stop_grace_period: 30s
     depends_on: *healthy
     restart: unless-stopped
+
+  jaeger:
+    profiles: [monitoring]
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["127.0.0.1:53001:16686"]
 
   prometheus:
     profiles: [monitoring]

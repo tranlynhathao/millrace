@@ -20,8 +20,8 @@ engine: ## Build the stitching engine for this machine
 up: ## Start the service on http://localhost:58080
 	$(COMPOSE) up --build --detach --wait
 
-monitoring: ## Add Prometheus and Grafana, on http://localhost:53000
-	$(COMPOSE) --profile monitoring up --detach --wait
+monitoring: ## Add Grafana, on http://localhost:53000, and Jaeger, on http://localhost:53001
+	TRACES_TO=http://jaeger:4318 $(COMPOSE) --profile monitoring up --detach --wait
 
 down: ## Stop it and delete its data
 	$(COMPOSE) --profile monitoring down --volumes
@@ -29,7 +29,7 @@ down: ## Stop it and delete its data
 logs: ## Follow the api and worker logs
 	$(COMPOSE) logs --follow api worker
 
-e2e: ## Check the running service end to end
+e2e: ## Check the running service end to end; after `make monitoring`, its traces too with E2E_TRACES=http://localhost:53001
 	E2E_COMPOSE=1 go test -tags e2e -count 1 -v ./test/e2e
 
 # Every command names the cluster, so none can reach another one by accident.

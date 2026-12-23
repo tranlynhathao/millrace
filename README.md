@@ -14,6 +14,7 @@ run [Seam](https://github.com/tranlynhathao/seam)'s C++ engine and scale with th
   the job over, and a fencing number keeps the first one from writing its result late.
 - **Bad photos fail once, broken machines are retried.** Photos that do not overlap are a final answer. Crashes and
   timeouts are retried with backoff, then kept in a dead-letter stream.
+- **One trace per job.** OpenTelemetry spans run from the request through the queue to each step of the worker.
 
 ## Run it
 
@@ -23,7 +24,7 @@ Needs Docker and Go.
 git clone --recurse-submodules https://github.com/tranlynhathao/millrace && cd millrace
 make up           # Postgres, NATS, object storage, the API and two workers
 make e2e          # stitch, refuse, kill a worker, stop the queue
-make monitoring   # Prometheus and Grafana on http://localhost:53000
+make monitoring   # dashboards on http://localhost:53000, traces on http://localhost:53001
 ```
 
 ```sh
