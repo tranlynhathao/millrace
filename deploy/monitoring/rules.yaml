@@ -54,4 +54,4 @@ groups:
         labels: { severity: ticket }
         annotations:
           summary: "{{ $value | humanize }} jobs ran out of attempts in 10 minutes"
-          action: Read the dead jobs' errors in the jobs table, or the dead.* subjects.
+          action: Read the errors in the worker logs or the dead.* subjects.

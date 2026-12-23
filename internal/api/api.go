@@ -285,8 +285,13 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	for name, err := range checks {
 		status[name] = "ok"
 		if err != nil {
-			status[name] = err.Error()
-			code = http.StatusServiceUnavailable
+			// Anyone can ask: the reason, with its addresses, is for the log.
+			s.Log.Warn("not ready", "dependency", name, "err", err)
+			status[name] = "unavailable"
+			// Without the queue jobs are still accepted: they wait in the outbox.
+			if name != "queue" {
+				code = http.StatusServiceUnavailable
+			}
 		}
 	}
 	writeJSON(w, code, status)

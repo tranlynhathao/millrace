@@ -187,7 +187,7 @@ func (w *Worker) handle(ctx context.Context, msg jetstream.Msg) {
 		if engErr != nil {
 			kind = engErr.Kind
 		}
-		state, _, err := w.Store.Fail(finish, job.ID, job.Epoch, false, kind, runErr.Error())
+		state, _, err := w.Store.Fail(finish, job.ID, job.Epoch, false, kind, publicMessage(kind))
 		if err != nil {
 			log.Error("record failure", "err", err)
 			_ = msg.NakWithDelay(5 * time.Second)
@@ -204,6 +204,16 @@ func (w *Worker) handle(ctx context.Context, msg jetstream.Msg) {
 		obs.JobsFinished.WithLabelValues(w.Class, "retried").Inc()
 		log.Warn("will retry", "kind", kind, "err", runErr, "in", delay)
 	}
+}
+
+// publicMessage is what a client reads about a failure that was not the
+// photos' fault. The real error can hold addresses and engine output, so it
+// goes to the log and the dead-letter subject only.
+func publicMessage(kind string) string {
+	if kind == "timeout" {
+		return "stitching took too long"
+	}
+	return "a temporary problem on the server"
 }
 
 // heartbeat keeps the message and the lease alive while the job runs, and

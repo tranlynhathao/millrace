@@ -6,6 +6,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"image/jpeg"
 	"net/http"
@@ -199,4 +200,45 @@ func TestWorkerKilled(t *testing.T) {
 		t.Fatalf("got %s after %d attempts on %s, want succeeded after 2 on another worker", done.State, done.Attempts, done.Worker)
 	}
 	t.Logf("recovered %s after the kill", time.Since(killed).Round(100*time.Millisecond))
+}
+
+func TestQueueOutage(t *testing.T) {
+	if os.Getenv("E2E_COMPOSE") == "" {
+		t.Skip("E2E_COMPOSE is not set")
+	}
+	ctx := within(t, 2*time.Minute)
+	docker := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
+			t.Fatalf("docker %v: %v: %s", args, err, out)
+		}
+	}
+	const queue = "seam-cloud-nats-1"
+	docker("stop", queue)
+	t.Cleanup(func() { docker("start", queue) })
+
+	resp, err := http.Get(api.Server + "/readyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var ready map[string]string
+	if err := json.NewDecoder(resp.Body).Decode(&ready); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || ready["queue"] != "unavailable" || ready["database"] != "ok" {
+		t.Fatalf("got %d %v, want 200 with only the queue unavailable and no reason given", resp.StatusCode, ready)
+	}
+
+	job := submit(ctx, t, "whole", photo("small", "img1.jpg"), photo("small", "img2.jpg"))
+	time.Sleep(2 * time.Second)
+	if job, err = api.Get(ctx, job.ID); err != nil || job.State != "queued" {
+		t.Fatalf("got %s, %v without a queue, want queued", job.State, err)
+	}
+	docker("start", queue)
+	back := time.Now()
+	if done := wait(ctx, t, job.ID); done.State != "succeeded" {
+		t.Fatalf("got %s (%s), want succeeded", done.State, done.Error)
+	}
+	t.Logf("finished %s after the queue came back", time.Since(back).Round(100*time.Millisecond))
 }
