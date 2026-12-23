@@ -9,7 +9,7 @@ test: ## Unit tests
 	go test ./...
 
 lint: ## Formatting and static checks
-	@test -z "$$(gofmt -l client cmd internal test)" || (gofmt -d client cmd internal test && false)
+	@test -z "$$(gofmt -l client cmd demo internal test)" || (gofmt -d client cmd demo internal test && false)
 	go vet ./... && go vet -tags e2e ./test/...
 	promtool check rules deploy/monitoring/rules.yaml
 	cd deploy/monitoring && promtool test rules rules_test.yaml
