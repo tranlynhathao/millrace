@@ -17,11 +17,11 @@ import (
 	"github.com/google/uuid"
 	"golang.org/x/time/rate"
 
-	"github.com/tranlynhathao/seam-cloud/internal/blob"
-	"github.com/tranlynhathao/seam-cloud/internal/jobs"
-	"github.com/tranlynhathao/seam-cloud/internal/obs"
-	"github.com/tranlynhathao/seam-cloud/internal/queue"
-	"github.com/tranlynhathao/seam-cloud/internal/store"
+	"github.com/tranlynhathao/millrace/internal/blob"
+	"github.com/tranlynhathao/millrace/internal/jobs"
+	"github.com/tranlynhathao/millrace/internal/obs"
+	"github.com/tranlynhathao/millrace/internal/queue"
+	"github.com/tranlynhathao/millrace/internal/store"
 )
 
 // Server serves the API.

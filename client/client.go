@@ -1,4 +1,4 @@
-// Package client is a Go client for the seam-cloud API.
+// Package client is a Go client for the millrace API.
 package client
 
 import (

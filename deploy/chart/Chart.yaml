@@ -1,8 +1,8 @@
 apiVersion: v2
-name: seam-cloud
+name: millrace
 description: Panorama stitching as a service - API, outbox relay and autoscaled workers
 type: application
 version: 0.1.0
 appVersion: "0.1.0"
 kubeVersion: ">=1.30.0-0"
-home: https://github.com/tranlynhathao/seam-cloud
+home: https://github.com/tranlynhathao/millrace

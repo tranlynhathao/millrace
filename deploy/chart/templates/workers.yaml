@@ -1,5 +1,5 @@
 {{- range $class, $worker := .Values.workers }}
-{{- $labels := include "seam.labels" (dict "root" $ "component" (printf "worker-%s" $class)) }}
+{{- $labels := include "millrace.labels" (dict "root" $ "component" (printf "worker-%s" $class)) }}
 {{- $name := printf "%s-worker-%s" $.Release.Name $class }}
 ---
 apiVersion: apps/v1
@@ -34,15 +34,15 @@ spec:
       {{- end }}
       containers:
         - name: worker
-          image: {{ include "seam.image" (dict "root" $ "image" $worker.image) }}
+          image: {{ include "millrace.image" (dict "root" $ "image" $worker.image) }}
           imagePullPolicy: {{ $worker.image.pullPolicy }}
-          securityContext: {{- include "seam.locked" $ | nindent 12 }}
+          securityContext: {{- include "millrace.locked" $ | nindent 12 }}
           env:
             - { name: WORKER_CLASS, value: {{ $class | quote }} }
             - { name: SLOTS, value: {{ $worker.slots | quote }} }
             - name: WORKER_ID
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
-            {{- include "seam.env" $ | nindent 12 }}
+            {{- include "millrace.env" $ | nindent 12 }}
           envFrom:
             - secretRef: { name: {{ $.Values.existingSecret }} }
           ports:

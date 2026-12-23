@@ -20,7 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/tranlynhathao/seam-cloud/client"
+	"github.com/tranlynhathao/millrace/client"
 )
 
 func env(name, def string) string {
@@ -31,8 +31,8 @@ func env(name, def string) string {
 }
 
 var api = &client.Client{
-	Server: env("SEAM_SERVER", "http://localhost:58080"),
-	Key:    env("SEAM_KEY", "seam-dev-key"),
+	Server: env("MILLRACE_SERVER", "http://localhost:58080"),
+	Key:    env("MILLRACE_KEY", "millrace-dev-key"),
 }
 
 func photo(size, name string) string {
@@ -214,7 +214,7 @@ func TestQueueOutage(t *testing.T) {
 			t.Fatalf("docker %v: %v: %s", args, err, out)
 		}
 	}
-	const queue = "seam-cloud-nats-1"
+	const queue = "millrace-nats-1"
 	docker("stop", queue)
 	t.Cleanup(func() { docker("start", queue) })
 
@@ -251,8 +251,8 @@ func TestWorkersScale(t *testing.T) {
 	ctx := within(t, 8*time.Minute)
 	workers := func() int {
 		t.Helper()
-		out, err := exec.CommandContext(ctx, "kubectl", "--context", "kind-seam", "get", "deployment",
-			"seam-worker-cpu", "-o", "jsonpath={.status.readyReplicas}").Output()
+		out, err := exec.CommandContext(ctx, "kubectl", "--context", "kind-millrace", "get", "deployment",
+			"millrace-worker-cpu", "-o", "jsonpath={.status.readyReplicas}").Output()
 		if err != nil {
 			t.Fatalf("kubectl: %v", err)
 		}

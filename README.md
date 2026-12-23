@@ -1,4 +1,4 @@
-# Seam Cloud
+# Millrace
 
 Panorama stitching as a service. Clients upload photos straight to object storage and submit a job; workers
 run [Seam](https://github.com/tranlynhathao/seam)'s C++ engine and scale with the queue.
@@ -20,15 +20,15 @@ run [Seam](https://github.com/tranlynhathao/seam)'s C++ engine and scale with th
 Needs Docker and Go.
 
 ```sh
-git clone --recurse-submodules https://github.com/tranlynhathao/seam-cloud && cd seam-cloud
+git clone --recurse-submodules https://github.com/tranlynhathao/millrace && cd millrace
 make up           # Postgres, NATS, object storage, the API and two workers
 make e2e          # stitch, refuse, kill a worker, stop the queue
 make monitoring   # Prometheus and Grafana on http://localhost:53000
 ```
 
 ```sh
-export SEAM_KEY=seam-dev-key SEAM_SERVER=http://localhost:58080
-go run ./cmd/seamctl -out panorama.jpg left.jpg right.jpg
+export MILLRACE_KEY=millrace-dev-key MILLRACE_SERVER=http://localhost:58080
+go run ./cmd/millctl -out panorama.jpg left.jpg right.jpg
 ```
 
 `make kind` installs the Helm chart in a local cluster, where KEDA adds workers as the queue grows, and
@@ -39,7 +39,7 @@ go run ./cmd/seamctl -out panorama.jpg left.jpg right.jpg
 | Path | What |
 |---|---|
 | `internal/store`, `internal/relay`, `internal/worker` | jobs and outbox, the relay, leases and retries |
-| `internal/api`, `client`, `cmd/seamctl` | the HTTP API, a Go client, a command line |
+| `internal/api`, `client`, `cmd/millctl` | the HTTP API, a Go client, a command line |
 | `engine` | Seam as a command that reports JSON |
 | `deploy` | Compose, the Helm chart, a kind cluster, alerts and their tests |
 | `test` | end-to-end tests and a load test |

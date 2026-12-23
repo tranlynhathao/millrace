@@ -3,8 +3,8 @@ package config
 import (
 	"time"
 
-	"github.com/tranlynhathao/seam-cloud/internal/blob"
-	"github.com/tranlynhathao/seam-cloud/internal/queue"
+	"github.com/tranlynhathao/millrace/internal/blob"
+	"github.com/tranlynhathao/millrace/internal/queue"
 )
 
 // Deps are the settings both programs share: where the database, the queue
@@ -32,7 +32,7 @@ func ReadDeps(r *Reader, client string) Deps {
 			Region:         r.String("S3_REGION", "us-east-1"),
 			AccessKey:      r.Required("S3_ACCESS_KEY"),
 			SecretKey:      r.Required("S3_SECRET_KEY"),
-			Bucket:         r.String("S3_BUCKET", "seam"),
+			Bucket:         r.String("S3_BUCKET", "millrace"),
 			Secure:         r.Bool("S3_SECURE", false),
 		},
 		MetricsAddr: r.String("METRICS_ADDR", ":9090"),

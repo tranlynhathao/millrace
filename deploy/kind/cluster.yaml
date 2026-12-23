@@ -2,7 +2,7 @@
 # reached from the host on 58180 and 58433.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
-name: seam
+name: millrace
 nodes:
   - role: control-plane
     extraPortMappings:

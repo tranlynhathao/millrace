@@ -1,6 +1,6 @@
-// Command seamctl stitches photos through a seam-cloud server:
+// Command millctl stitches photos through a millrace server:
 //
-//	seamctl -out pano.jpg left.jpg right.jpg
+//	millctl -out pano.jpg left.jpg right.jpg
 package main
 
 import (
@@ -13,12 +13,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/tranlynhathao/seam-cloud/client"
+	"github.com/tranlynhathao/millrace/client"
 )
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "seamctl:", err)
+		fmt.Fprintln(os.Stderr, "millctl:", err)
 		os.Exit(1)
 	}
 }
@@ -31,13 +31,13 @@ func env(name, def string) string {
 }
 
 func run() error {
-	server := flag.String("server", env("SEAM_SERVER", "http://localhost:58080"), "API address (SEAM_SERVER)")
+	server := flag.String("server", env("MILLRACE_SERVER", "http://localhost:58080"), "API address (MILLRACE_SERVER)")
 	out := flag.String("out", "panorama.jpg", "where to write the panorama")
 	version := flag.Int("version", 0, "engine version: 0 on the CPU, 1 to 5 on a GPU")
 	mode := flag.String("mode", "whole", "whole, crop or fill")
 	timeout := flag.Duration("timeout", 5*time.Minute, "how long to wait")
 	flag.Usage = func() {
-		fmt.Fprintf(flag.CommandLine.Output(), "usage: seamctl [flags] left.jpg right.jpg [more.jpg ...]\n\nThe API key is read from SEAM_KEY.\n\n")
+		fmt.Fprintf(flag.CommandLine.Output(), "usage: millctl [flags] left.jpg right.jpg [more.jpg ...]\n\nThe API key is read from MILLRACE_KEY.\n\n")
 		flag.PrintDefaults()
 	}
 	flag.Parse()
@@ -46,9 +46,9 @@ func run() error {
 		return fmt.Errorf("need at least two photos")
 	}
 	// A key on the command line would show in the process list.
-	key := os.Getenv("SEAM_KEY")
+	key := os.Getenv("MILLRACE_KEY")
 	if key == "" {
-		return fmt.Errorf("SEAM_KEY is not set")
+		return fmt.Errorf("MILLRACE_KEY is not set")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

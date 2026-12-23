@@ -7,33 +7,33 @@
 groups:
   - name: objectives
     rules:
-      - record: seam:api_errors:ratio_rate5m
+      - record: millrace:api_errors:ratio_rate5m
         expr: >
-          (sum(rate(seam_http_requests_total{code=~"5..",route!~"GET /(healthz|readyz)"}[5m])) or vector(0))
-          / sum(rate(seam_http_requests_total{route!~"GET /(healthz|readyz)"}[5m]))
-      - record: seam:api_errors:ratio_rate1h
+          (sum(rate(millrace_http_requests_total{code=~"5..",route!~"GET /(healthz|readyz)"}[5m])) or vector(0))
+          / sum(rate(millrace_http_requests_total{route!~"GET /(healthz|readyz)"}[5m]))
+      - record: millrace:api_errors:ratio_rate1h
         expr: >
-          (sum(rate(seam_http_requests_total{code=~"5..",route!~"GET /(healthz|readyz)"}[1h])) or vector(0))
-          / sum(rate(seam_http_requests_total{route!~"GET /(healthz|readyz)"}[1h]))
+          (sum(rate(millrace_http_requests_total{code=~"5..",route!~"GET /(healthz|readyz)"}[1h])) or vector(0))
+          / sum(rate(millrace_http_requests_total{route!~"GET /(healthz|readyz)"}[1h]))
       # Prometheus 3 stores the bucket exported as le="30" as le="30.0"; version 2 keeps it.
-      - record: seam:slow_jobs:ratio_rate5m
+      - record: millrace:slow_jobs:ratio_rate5m
         expr: >
-          1 - sum(rate(seam_job_latency_seconds_bucket{class="cpu",le=~"30([.]0)?"}[5m]))
-          / sum(rate(seam_job_latency_seconds_count{class="cpu"}[5m]))
-      - record: seam:slow_jobs:ratio_rate1h
+          1 - sum(rate(millrace_job_latency_seconds_bucket{class="cpu",le=~"30([.]0)?"}[5m]))
+          / sum(rate(millrace_job_latency_seconds_count{class="cpu"}[5m]))
+      - record: millrace:slow_jobs:ratio_rate1h
         expr: >
-          1 - sum(rate(seam_job_latency_seconds_bucket{class="cpu",le=~"30([.]0)?"}[1h]))
-          / sum(rate(seam_job_latency_seconds_count{class="cpu"}[1h]))
+          1 - sum(rate(millrace_job_latency_seconds_bucket{class="cpu",le=~"30([.]0)?"}[1h]))
+          / sum(rate(millrace_job_latency_seconds_count{class="cpu"}[1h]))
 
       - alert: ApiErrorBudgetBurn
-        expr: seam:api_errors:ratio_rate1h > 14.4 * 0.005 and seam:api_errors:ratio_rate5m > 14.4 * 0.005
+        expr: millrace:api_errors:ratio_rate1h > 14.4 * 0.005 and millrace:api_errors:ratio_rate5m > 14.4 * 0.005
         for: 2m
         labels: { severity: page }
         annotations:
           summary: "{{ $value | humanizePercentage }} of API requests fail"
           action: Check /readyz for the dependency that is down, then the api logs.
       - alert: JobLatencyBudgetBurn
-        expr: seam:slow_jobs:ratio_rate1h > 6 * 0.05 and seam:slow_jobs:ratio_rate5m > 6 * 0.05
+        expr: millrace:slow_jobs:ratio_rate1h > 6 * 0.05 and millrace:slow_jobs:ratio_rate5m > 6 * 0.05
         for: 5m
         labels: { severity: page }
         annotations:
@@ -43,14 +43,14 @@ groups:
   - name: queue
     rules:
       - alert: OutboxStuck
-        expr: max(seam_outbox_oldest_seconds) > 30
+        expr: max(millrace_outbox_oldest_seconds) > 30
         for: 1m
         labels: { severity: page }
         annotations:
           summary: Accepted jobs have not reached the queue for {{ $value | humanizeDuration }}
-          action: Check NATS and seam_outbox_publish_errors_total. No job is lost; they are sent when it is back.
+          action: Check NATS and millrace_outbox_publish_errors_total. No job is lost; they are sent when it is back.
       - alert: JobsDying
-        expr: sum(increase(seam_jobs_finished_total{outcome="dead"}[10m])) > 0
+        expr: sum(increase(millrace_jobs_finished_total{outcome="dead"}[10m])) > 0
         labels: { severity: ticket }
         annotations:
           summary: "{{ $value | humanize }} jobs ran out of attempts in 10 minutes"

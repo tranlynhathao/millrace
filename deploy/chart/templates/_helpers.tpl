@@ -1,15 +1,15 @@
-{{- define "seam.labels" -}}
-app.kubernetes.io/name: seam-cloud
+{{- define "millrace.labels" -}}
+app.kubernetes.io/name: millrace
 app.kubernetes.io/instance: {{ .root.Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end }}
 
-{{- define "seam.image" -}}
+{{- define "millrace.image" -}}
 {{ .image.repository }}:{{ .image.tag | default .root.Chart.AppVersion }}
 {{- end }}
 
 {{/* Settings both programs read. Secrets come from the Secret, everything else from here. */}}
-{{- define "seam.env" -}}
+{{- define "millrace.env" -}}
 - { name: NATS_URL, value: {{ .Values.config.natsUrl | quote }} }
 - { name: NATS_REPLICAS, value: {{ .Values.config.natsReplicas | quote }} }
 - { name: LEASE, value: {{ .Values.config.lease | quote }} }
@@ -20,7 +20,7 @@ app.kubernetes.io/component: {{ .component }}
 - { name: S3_SECURE, value: {{ .Values.config.s3.secure | quote }} }
 {{- end }}
 
-{{- define "seam.locked" -}}
+{{- define "millrace.locked" -}}
 allowPrivilegeEscalation: false
 readOnlyRootFilesystem: true
 capabilities: { drop: [ALL] }

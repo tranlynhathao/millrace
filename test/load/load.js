@@ -9,8 +9,8 @@ import { check, fail, sleep } from "k6";
 import http from "k6/http";
 import { Counter, Trend } from "k6/metrics";
 
-const SERVER = __ENV.SEAM_SERVER || "http://localhost:58080";
-const headers = { Authorization: `Bearer ${__ENV.SEAM_KEY || "seam-dev-key"}`, "Content-Type": "application/json" };
+const SERVER = __ENV.MILLRACE_SERVER || "http://localhost:58080";
+const headers = { Authorization: `Bearer ${__ENV.MILLRACE_KEY || "millrace-dev-key"}`, "Content-Type": "application/json" };
 const RATE = Number(__ENV.RATE || 1);
 const PHOTOS = __ENV.PHOTOS || "../../engine/seam/test-images/small";
 const photos = ["img1.jpg", "img2.jpg"].map((name) => open(`${PHOTOS}/${name}`, "b"));

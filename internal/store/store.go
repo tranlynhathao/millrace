@@ -18,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/tranlynhathao/seam-cloud/internal/jobs"
+	"github.com/tranlynhathao/millrace/internal/jobs"
 )
 
 //go:embed migrations/*.sql

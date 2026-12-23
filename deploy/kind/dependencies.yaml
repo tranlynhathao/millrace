@@ -2,14 +2,14 @@
 # or kept: in production use managed services and point the chart at them.
 apiVersion: v1
 kind: Secret
-metadata: { name: seam-cloud }
+metadata: { name: millrace }
 stringData:
-  DATABASE_URL: postgres://seam:seam-dev@postgres:5432/seam
-  S3_ACCESS_KEY: seam-dev
-  S3_SECRET_KEY: seam-dev-secret
-  BOOTSTRAP_API_KEY: seam-dev-key
+  DATABASE_URL: postgres://millrace:millrace-dev@postgres:5432/millrace
+  S3_ACCESS_KEY: millrace-dev
+  S3_SECRET_KEY: millrace-dev-secret
+  BOOTSTRAP_API_KEY: millrace-dev-key
   s3.json: |
-    {"identities": [{"name": "seam", "credentials": [{"accessKey": "seam-dev", "secretKey": "seam-dev-secret"}],
+    {"identities": [{"name": "millrace", "credentials": [{"accessKey": "millrace-dev", "secretKey": "millrace-dev-secret"}],
       "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}
 ---
 apiVersion: apps/v1
@@ -24,10 +24,10 @@ spec:
         - name: postgres
           image: postgres:18-alpine
           env:
-            - { name: POSTGRES_USER, value: seam }
-            - { name: POSTGRES_PASSWORD, value: seam-dev }
-            - { name: POSTGRES_DB, value: seam }
-          readinessProbe: { exec: { command: [pg_isready, -U, seam, -d, seam] }, periodSeconds: 2 }
+            - { name: POSTGRES_USER, value: millrace }
+            - { name: POSTGRES_PASSWORD, value: millrace-dev }
+            - { name: POSTGRES_DB, value: millrace }
+          readinessProbe: { exec: { command: [pg_isready, -U, millrace, -d, millrace] }, periodSeconds: 2 }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -61,7 +61,7 @@ spec:
           volumeMounts: [{ name: config, mountPath: /etc/seaweedfs }]
       volumes:
         - name: config
-          secret: { secretName: seam-cloud, items: [{ key: s3.json, path: s3.json }] }
+          secret: { secretName: millrace, items: [{ key: s3.json, path: s3.json }] }
 ---
 apiVersion: v1
 kind: Service

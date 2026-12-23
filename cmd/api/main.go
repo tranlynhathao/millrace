@@ -12,13 +12,13 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tranlynhathao/seam-cloud/internal/api"
-	"github.com/tranlynhathao/seam-cloud/internal/blob"
-	"github.com/tranlynhathao/seam-cloud/internal/config"
-	"github.com/tranlynhathao/seam-cloud/internal/obs"
-	"github.com/tranlynhathao/seam-cloud/internal/queue"
-	"github.com/tranlynhathao/seam-cloud/internal/relay"
-	"github.com/tranlynhathao/seam-cloud/internal/store"
+	"github.com/tranlynhathao/millrace/internal/api"
+	"github.com/tranlynhathao/millrace/internal/blob"
+	"github.com/tranlynhathao/millrace/internal/config"
+	"github.com/tranlynhathao/millrace/internal/obs"
+	"github.com/tranlynhathao/millrace/internal/queue"
+	"github.com/tranlynhathao/millrace/internal/relay"
+	"github.com/tranlynhathao/millrace/internal/store"
 )
 
 func main() {

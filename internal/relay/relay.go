@@ -13,9 +13,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/tranlynhathao/seam-cloud/internal/obs"
-	"github.com/tranlynhathao/seam-cloud/internal/queue"
-	"github.com/tranlynhathao/seam-cloud/internal/store"
+	"github.com/tranlynhathao/millrace/internal/obs"
+	"github.com/tranlynhathao/millrace/internal/queue"
+	"github.com/tranlynhathao/millrace/internal/store"
 )
 
 // Relay publishes the outbox.

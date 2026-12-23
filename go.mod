@@ -1,4 +1,4 @@
-module github.com/tranlynhathao/seam-cloud
+module github.com/tranlynhathao/millrace
 
 go 1.27.3
 

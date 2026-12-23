@@ -22,12 +22,12 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/tranlynhathao/seam-cloud/internal/blob"
-	"github.com/tranlynhathao/seam-cloud/internal/engine"
-	"github.com/tranlynhathao/seam-cloud/internal/jobs"
-	"github.com/tranlynhathao/seam-cloud/internal/obs"
-	"github.com/tranlynhathao/seam-cloud/internal/queue"
-	"github.com/tranlynhathao/seam-cloud/internal/store"
+	"github.com/tranlynhathao/millrace/internal/blob"
+	"github.com/tranlynhathao/millrace/internal/engine"
+	"github.com/tranlynhathao/millrace/internal/jobs"
+	"github.com/tranlynhathao/millrace/internal/obs"
+	"github.com/tranlynhathao/millrace/internal/queue"
+	"github.com/tranlynhathao/millrace/internal/store"
 )
 
 // Worker is one worker process.

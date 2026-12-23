@@ -1,26 +1,26 @@
 # The whole service on one machine. The credentials are for local use only:
 # every port is bound to the loopback interface.
-name: seam-cloud
+name: millrace
 
 x-deps: &deps
-  DATABASE_URL: postgres://seam:seam-dev@postgres:5432/seam
+  DATABASE_URL: postgres://millrace:millrace-dev@postgres:5432/millrace
   NATS_URL: nats://nats:4222
   S3_ENDPOINT: s3:8333
-  S3_ACCESS_KEY: seam-dev
-  S3_SECRET_KEY: seam-dev-secret
+  S3_ACCESS_KEY: millrace-dev
+  S3_SECRET_KEY: millrace-dev-secret
   LEASE: ${LEASE:-30s}
 
 services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: seam
-      POSTGRES_PASSWORD: seam-dev
-      POSTGRES_DB: seam
+      POSTGRES_USER: millrace
+      POSTGRES_PASSWORD: millrace-dev
+      POSTGRES_DB: millrace
     ports: ["127.0.0.1:55432:5432"]
     volumes: ["postgres:/var/lib/postgresql"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U seam -d seam"]
+      test: ["CMD-SHELL", "pg_isready -U millrace -d millrace"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -52,11 +52,11 @@ services:
 
   api:
     build: { context: ../.., target: api }
-    image: seam-cloud/api:dev
+    image: millrace/api:dev
     environment:
       <<: *deps
       S3_PUBLIC_ENDPOINT: localhost:58333
-      BOOTSTRAP_API_KEY: seam-dev-key
+      BOOTSTRAP_API_KEY: millrace-dev-key
     ports: ["127.0.0.1:58080:8080", "127.0.0.1:59090:9090"]
     depends_on: &healthy
       postgres: { condition: service_healthy }
@@ -66,7 +66,7 @@ services:
 
   worker:
     build: { context: ../.., target: worker }
-    image: seam-cloud/worker:dev
+    image: millrace/worker:dev
     environment:
       <<: *deps
       SLOTS: 1
@@ -96,7 +96,7 @@ services:
     ports: ["127.0.0.1:53000:3000"]
     volumes:
       - ../monitoring/grafana/datasource.yaml:/etc/grafana/provisioning/datasources/prometheus.yaml:ro
-      - ../monitoring/grafana/provider.yaml:/etc/grafana/provisioning/dashboards/seam.yaml:ro
+      - ../monitoring/grafana/provider.yaml:/etc/grafana/provisioning/dashboards/millrace.yaml:ro
       - ../monitoring/grafana/dashboard.json:/etc/grafana/dashboards/dashboard.json:ro
     depends_on: [prometheus]
 

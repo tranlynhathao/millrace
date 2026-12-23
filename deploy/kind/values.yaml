@@ -2,12 +2,12 @@
 config:
   s3: { publicEndpoint: "localhost:58433" }
 api:
-  image: { repository: seam-cloud/api, tag: dev, pullPolicy: Never }
+  image: { repository: millrace/api, tag: dev, pullPolicy: Never }
   replicas: 2
   service: { type: NodePort, port: 80, nodePort: 30080 }
 workers:
   cpu:
-    image: { repository: seam-cloud/worker, tag: dev, pullPolicy: Never }
+    image: { repository: millrace/worker, tag: dev, pullPolicy: Never }
     resources:
       requests: { cpu: 100m, memory: 128Mi }
       limits: { memory: 1Gi }

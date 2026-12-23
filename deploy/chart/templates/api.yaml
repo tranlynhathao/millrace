@@ -1,4 +1,4 @@
-{{- $labels := include "seam.labels" (dict "root" . "component" "api") }}
+{{- $labels := include "millrace.labels" (dict "root" . "component" "api") }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -28,10 +28,10 @@ spec:
             matchLabels: {{- $labels | nindent 14 }}
       containers:
         - name: api
-          image: {{ include "seam.image" (dict "root" . "image" .Values.api.image) }}
+          image: {{ include "millrace.image" (dict "root" . "image" .Values.api.image) }}
           imagePullPolicy: {{ .Values.api.image.pullPolicy }}
-          securityContext: {{- include "seam.locked" . | nindent 12 }}
-          env: {{- include "seam.env" . | nindent 12 }}
+          securityContext: {{- include "millrace.locked" . | nindent 12 }}
+          env: {{- include "millrace.env" . | nindent 12 }}
           envFrom:
             - secretRef: { name: {{ .Values.existingSecret }} }
           ports:

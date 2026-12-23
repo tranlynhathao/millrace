@@ -1,8 +1,8 @@
 {
   "identities": [
     {
-      "name": "seam-dev",
-      "credentials": [{ "accessKey": "seam-dev", "secretKey": "seam-dev-secret" }],
+      "name": "millrace-dev",
+      "credentials": [{ "accessKey": "millrace-dev", "secretKey": "millrace-dev-secret" }],
       "actions": ["Admin", "Read", "Write", "List", "Tagging"]
     }
   ]

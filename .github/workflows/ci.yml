@@ -26,7 +26,7 @@ jobs:
       - run: make lint
       - run: go test -race ./...
       - run: helm lint deploy/chart
-      - run: helm template seam deploy/chart > /dev/null
+      - run: helm template millrace deploy/chart > /dev/null
 
   end-to-end:
     runs-on: ubuntu-latest
@@ -55,6 +55,6 @@ jobs:
       - name: Cluster state
         if: failure()
         run: |
-          kubectl --context kind-seam get pods,hpa,scaledobject -A
-          kubectl --context kind-seam describe scaledobject
-          kubectl --context kind-seam logs --all-containers --prefix --tail 60 -l app.kubernetes.io/name=seam-cloud
+          kubectl --context kind-millrace get pods,hpa,scaledobject -A
+          kubectl --context kind-millrace describe scaledobject
+          kubectl --context kind-millrace logs --all-containers --prefix --tail 60 -l app.kubernetes.io/name=millrace
