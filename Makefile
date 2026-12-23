@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f deploy/compose/compose.yaml
 
-.PHONY: help test lint engine up monitoring down logs e2e kind kind-e2e kind-down
+.PHONY: help test lint engine up monitoring down logs e2e kind kind-e2e kind-down diagram
 
 help: ## Show the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "%-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -50,3 +50,6 @@ kind-e2e: ## Check the service in the cluster, scaling included
 
 kind-down: ## Delete the local cluster
 	kind delete cluster --name seam
+
+diagram: ## Export the README's diagram with draw.io (its icons: Lucide 1.94.0, ISC licence)
+	cd docs/diagrams && for theme in light dark; do drawio -x -f svg --theme $$theme -b 8 -o service.$$theme.svg service.drawio; done

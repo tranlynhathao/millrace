@@ -3,6 +3,11 @@
 Panorama stitching as a service. Clients upload photos straight to object storage and submit a job; workers
 run [Seam](https://github.com/tranlynhathao/seam)'s C++ engine and scale with the queue.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/service.dark.svg">
+  <img src="docs/diagrams/service.light.svg" width="880" alt="A client uploads photos to object storage and submits a job to the API. The API writes the job and its queue message to Postgres in one transaction, and a relay publishes the message to NATS JetStream. Workers take jobs from the queue, hold a lease and record the result in Postgres, and read photos from and write panoramas to object storage, where the client downloads them.">
+</picture>
+
 - **An accepted job is not lost.** The job and its queue message are written in one Postgres transaction and
   relayed to NATS JetStream, so the API keeps accepting jobs while the queue is down.
 - **A dead worker does not lose or double a result.** Workers hold a lease; when it runs out another worker takes
