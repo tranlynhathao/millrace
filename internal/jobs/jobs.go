@@ -130,6 +130,8 @@ type Job struct {
 	CreatedAt   time.Time       `json:"created_at"`
 	StartedAt   *time.Time      `json:"started_at,omitempty"`
 	FinishedAt  *time.Time      `json:"finished_at,omitempty"`
+	// LeaseLeft is how much longer the worker running it has the job to itself.
+	LeaseLeft time.Duration `json:"-"`
 }
 
 // Message is what travels on the queue. It carries only the id: the database

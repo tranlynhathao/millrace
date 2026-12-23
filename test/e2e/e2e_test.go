@@ -203,7 +203,12 @@ func TestWorkerKilled(t *testing.T) {
 	if done.State != "succeeded" || done.Attempts != 2 || done.Worker == job.Worker {
 		t.Fatalf("got %s after %d attempts on %s, want succeeded after 2 on another worker", done.State, done.Attempts, done.Worker)
 	}
-	t.Logf("recovered %s after the kill", time.Since(killed).Round(100*time.Millisecond))
+	// The lease of 30 s and the job itself; waiting for a second lease would take 60 s.
+	recovered := time.Since(killed).Round(100 * time.Millisecond)
+	if recovered > 50*time.Second {
+		t.Fatalf("recovered only %s after the kill", recovered)
+	}
+	t.Logf("recovered %s after the kill", recovered)
 }
 
 func TestQueueOutage(t *testing.T) {

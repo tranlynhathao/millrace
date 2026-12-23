@@ -129,7 +129,9 @@ func (w *Worker) handle(ctx context.Context, msg jetstream.Msg) {
 		case job.State.Terminal():
 			_ = msg.Ack() // a duplicate delivery of a finished job
 		case job.State == jobs.Running:
-			_ = msg.NakWithDelay(w.Lease) // another worker holds a live lease
+			// Another worker holds the lease, or held it and died: the queue
+			// redelivers at about the moment the lease ends, often just before.
+			_ = msg.NakWithDelay(job.LeaseLeft + 50*time.Millisecond)
 		default:
 			_ = msg.NakWithDelay(time.Second)
 		}

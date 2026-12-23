@@ -202,19 +202,22 @@ type querier interface {
 }
 
 const jobColumns = `id, owner, version, mode, inputs, class, state, attempts, max_attempts, epoch, coalesce(worker, ''),
-	coalesce(result_key, ''), result, coalesce(error_kind, ''), coalesce(error, ''), created_at, started_at, finished_at`
+	coalesce(result_key, ''), result, coalesce(error_kind, ''), coalesce(error, ''), created_at, started_at, finished_at,
+	coalesce(greatest(0, extract(epoch FROM lease_until - now())), 0)::float8`
 
 func scanJob(row pgx.Row) (jobs.Job, error) {
 	var j jobs.Job
 	var mode, state string
 	var result []byte
+	var leaseLeft float64
 	err := row.Scan(&j.ID, &j.Owner, &j.Spec.Version, &mode, &j.Spec.Inputs, &j.Class, &state, &j.Attempts,
 		&j.MaxAttempts, &j.Epoch, &j.Worker, &j.ResultKey, &result, &j.ErrorKind, &j.Error, &j.CreatedAt, &j.StartedAt,
-		&j.FinishedAt)
+		&j.FinishedAt, &leaseLeft)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return j, ErrNotFound
 	}
 	j.Spec.Mode, j.State, j.Result = jobs.Mode(mode), jobs.State(state), result
+	j.LeaseLeft = time.Duration(leaseLeft * float64(time.Second))
 	return j, err
 }
 
