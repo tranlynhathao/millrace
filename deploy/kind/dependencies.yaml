@@ -51,6 +51,8 @@ spec:
   template:
     metadata: { labels: { app: s3 } }
     spec:
+      # Kubernetes would set S3_PORT for the service named s3, which SeaweedFS reads as a flag.
+      enableServiceLinks: false
       containers:
         - name: s3
           image: chrislusf/seaweedfs:4.59

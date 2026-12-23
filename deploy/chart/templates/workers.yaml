@@ -18,6 +18,7 @@ spec:
       labels: {{- $labels | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      enableServiceLinks: false
       # Longer than GRACE (25 s): a worker finishes its photo or hands the job back, then exits.
       terminationGracePeriodSeconds: 40
       securityContext:
