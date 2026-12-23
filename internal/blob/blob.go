@@ -1,0 +1,123 @@
+// Package blob is the object store: photos clients upload and panoramas
+// workers write. Clients move the bytes themselves through presigned URLs,
+// so the API never carries image data.
+package blob
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"time"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+)
+
+// Config locates the store. PublicEndpoint is the address clients reach,
+// when it differs from the one the services use (inside a cluster).
+type Config struct {
+	Endpoint       string
+	PublicEndpoint string
+	Region         string
+	AccessKey      string
+	SecretKey      string
+	Bucket         string
+	Secure         bool
+}
+
+// Store is a bucket.
+type Store struct {
+	client *minio.Client
+	public *minio.Client // only signs URLs; never connects
+	bucket string
+}
+
+// ErrNotFound is returned for a missing object.
+var ErrNotFound = errors.New("object not found")
+
+// New connects to the store.
+func New(cfg Config) (*Store, error) {
+	opts := func() *minio.Options {
+		return &minio.Options{
+			Creds:  credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
+			Secure: cfg.Secure,
+			Region: cfg.Region, // a fixed region: signing needs no round trip
+		}
+	}
+	client, err := minio.New(cfg.Endpoint, opts())
+	if err != nil {
+		return nil, err
+	}
+	publicEndpoint := cfg.PublicEndpoint
+	if publicEndpoint == "" {
+		publicEndpoint = cfg.Endpoint
+	}
+	public, err := minio.New(publicEndpoint, opts())
+	if err != nil {
+		return nil, err
+	}
+	return &Store{client: client, public: public, bucket: cfg.Bucket}, nil
+}
+
+// EnsureBucket creates the bucket if it does not exist.
+func (s *Store) EnsureBucket(ctx context.Context) error {
+	ok, err := s.client.BucketExists(ctx, s.bucket)
+	if err != nil {
+		return fmt.Errorf("check bucket: %w", err)
+	}
+	if ok {
+		return nil
+	}
+	if err := s.client.MakeBucket(ctx, s.bucket, minio.MakeBucketOptions{}); err != nil {
+		var resp minio.ErrorResponse
+		if errors.As(err, &resp) && resp.Code == "BucketAlreadyOwnedByYou" {
+			return nil
+		}
+		return fmt.Errorf("make bucket: %w", err)
+	}
+	return nil
+}
+
+// Ready checks that the bucket is reachable.
+func (s *Store) Ready(ctx context.Context) error {
+	_, err := s.client.BucketExists(ctx, s.bucket)
+	return err
+}
+
+// PresignPut returns a URL the client uploads one object to.
+func (s *Store) PresignPut(ctx context.Context, key string, ttl time.Duration) (*url.URL, error) {
+	return s.public.PresignedPutObject(ctx, s.bucket, key, ttl)
+}
+
+// PresignGet returns a URL the client downloads one object from.
+func (s *Store) PresignGet(ctx context.Context, key string, ttl time.Duration) (*url.URL, error) {
+	return s.public.PresignedGetObject(ctx, s.bucket, key, ttl, nil)
+}
+
+// Size returns an object's size.
+func (s *Store) Size(ctx context.Context, key string) (int64, error) {
+	info, err := s.client.StatObject(ctx, s.bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		if minio.ToErrorResponse(err).StatusCode == 404 {
+			return 0, ErrNotFound
+		}
+		return 0, err
+	}
+	return info.Size, nil
+}
+
+// Download writes an object to a local file.
+func (s *Store) Download(ctx context.Context, key, path string) error {
+	err := s.client.FGetObject(ctx, s.bucket, key, path, minio.GetObjectOptions{})
+	if err != nil && minio.ToErrorResponse(err).StatusCode == 404 {
+		return ErrNotFound
+	}
+	return err
+}
+
+// Upload writes a local file to an object.
+func (s *Store) Upload(ctx context.Context, key, path, contentType string) error {
+	_, err := s.client.FPutObject(ctx, s.bucket, key, path, minio.PutObjectOptions{ContentType: contentType})
+	return err
+}
