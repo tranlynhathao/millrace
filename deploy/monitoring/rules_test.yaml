@@ -43,9 +43,9 @@ tests:
   - name: slow jobs page
     interval: 1m
     input_series:
-      - series: millrace_job_latency_seconds_bucket{class="cpu",le="30.0"}
+      - series: millrace_job_latency_seconds_bucket{tool="panorama",le="30.0"}
         values: 0+5x60
-      - series: millrace_job_latency_seconds_count{class="cpu"}
+      - series: millrace_job_latency_seconds_count{tool="panorama"}
         values: 0+10x60
     alert_rule_test:
       - eval_time: 30m

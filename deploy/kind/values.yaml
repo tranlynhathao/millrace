@@ -5,10 +5,18 @@ api:
   image: { repository: millrace/api, tag: dev, pullPolicy: Never }
   replicas: 2
   service: { type: NodePort, port: 80, nodePort: 30080 }
-workers:
-  cpu:
-    image: { repository: millrace/worker, tag: dev, pullPolicy: Never }
+tools:
+  panorama:
+    image: { repository: millrace/panorama, tag: dev, pullPolicy: Never }
+    slots: 1
     resources:
       requests: { cpu: 100m, memory: 128Mi }
       limits: { memory: 1Gi }
     scaling: { min: 1, max: 4, jobsPerWorker: 2, cooldownSeconds: 30 }
+  scene:
+    image: { repository: millrace/scene, tag: dev, pullPolicy: Never }
+    slots: 1
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 2Gi }
+    scaling: { min: 0, max: 2, jobsPerWorker: 4, cooldownSeconds: 30 }

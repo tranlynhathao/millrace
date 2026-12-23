@@ -216,7 +216,7 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum(up{job=\"worker\"})",
+     "expr": "sum(up{job=\"tools\"})",
      "legendFormat": "",
      "datasource": {
       "type": "prometheus",
@@ -536,8 +536,8 @@
    "targets": [
     {
      "refId": "A",
-     "expr": "sum by (class) (millrace_worker_busy)",
-     "legendFormat": "{{class}} busy",
+     "expr": "sum by (tool) (millrace_worker_busy)",
+     "legendFormat": "{{tool}} busy",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"
@@ -545,8 +545,8 @@
     },
     {
      "refId": "B",
-     "expr": "sum by (class) (millrace_worker_slots)",
-     "legendFormat": "{{class}} slots",
+     "expr": "sum by (tool) (millrace_worker_slots)",
+     "legendFormat": "{{tool}} slots",
      "datasource": {
       "type": "prometheus",
       "uid": "prometheus"

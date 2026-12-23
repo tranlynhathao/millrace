@@ -1,6 +1,38 @@
-{{- range $class, $worker := .Values.workers }}
-{{- $labels := include "millrace.labels" (dict "root" $ "component" (printf "worker-%s" $class)) }}
-{{- $name := printf "%s-worker-%s" $.Release.Name $class }}
+{{- range $tool, $worker := .Values.tools }}
+{{- $labels := include "millrace.labels" (dict "root" $ "component" $tool) }}
+{{- $name := printf "%s-%s" $.Release.Name $tool }}
+---
+# Makes the tool known to clients, also when no worker of it is running.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-register
+  labels: {{- include "millrace.labels" (dict "root" $ "component" "register") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 5
+  template:
+    metadata:
+      labels: {{- include "millrace.labels" (dict "root" $ "component" "register") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: register
+          image: {{ include "millrace.image" (dict "root" $ "image" $worker.image) }}
+          imagePullPolicy: {{ $worker.image.pullPolicy }}
+          args: [-register]
+          securityContext: {{- include "millrace.locked" $ | nindent 12 }}
+          env: {{- include "millrace.env" $ | nindent 12 }}
+          envFrom:
+            - secretRef: { name: {{ $.Values.existingSecret }} }
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -9,7 +41,7 @@ metadata:
   labels: {{- $labels | nindent 4 }}
 spec:
   {{- if not $.Values.keda.enabled }}
-  replicas: {{ $worker.scaling.min }}
+  replicas: {{ max 1 $worker.scaling.min }}
   {{- end }}
   selector:
     matchLabels: {{- $labels | nindent 6 }}
@@ -19,7 +51,7 @@ spec:
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
-      # Longer than GRACE (25 s): a worker finishes its photo or hands the job back, then exits.
+      # Longer than GRACE (25 s): a worker finishes its job or hands it back, then exits.
       terminationGracePeriodSeconds: 40
       securityContext:
         runAsNonRoot: true
@@ -38,7 +70,6 @@ spec:
           imagePullPolicy: {{ $worker.image.pullPolicy }}
           securityContext: {{- include "millrace.locked" $ | nindent 12 }}
           env:
-            - { name: WORKER_CLASS, value: {{ $class | quote }} }
             - { name: SLOTS, value: {{ $worker.slots | quote }} }
             - name: WORKER_ID
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
@@ -70,6 +101,7 @@ spec:
   maxReplicaCount: {{ $worker.scaling.max }}
   pollingInterval: 5
   cooldownPeriod: {{ $worker.scaling.cooldownSeconds }}
+  initialCooldownPeriod: {{ $worker.scaling.cooldownSeconds }}
   # Losing sight of the queue must not remove the workers that are emptying it.
   fallback: { failureThreshold: 3, replicas: {{ max 1 $worker.scaling.min }}, behavior: currentReplicasIfHigher }
   advanced:
@@ -82,7 +114,7 @@ spec:
         natsServerMonitoringEndpoint: {{ $.Values.keda.natsMonitoring | quote }}
         account: $G
         stream: JOBS
-        consumer: workers-{{ $class }}
+        consumer: workers-{{ $tool }}
         lagThreshold: {{ $worker.scaling.jobsPerWorker | quote }}
 {{- end }}
 {{- end }}

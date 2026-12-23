@@ -1,8 +1,8 @@
 apiVersion: v2
 name: millrace
-description: Panorama stitching as a service - API, outbox relay and autoscaled workers
+description: Runs programs and AI models as a job service - API, outbox relay and autoscaled workers
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.2.0
+appVersion: "0.2.0"
 kubeVersion: ">=1.30.0-0"
 home: https://github.com/tranlynhathao/millrace

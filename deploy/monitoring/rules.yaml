@@ -1,6 +1,6 @@
 # Objectives, over 30 days:
 #   availability  99.5 % of API requests do not fail with a 5xx
-#   latency       95 % of cpu jobs finish within 30 s of being submitted
+#   latency       95 % of panorama jobs finish within 30 s of being submitted
 # The burn-rate alerts page when the month's budget would be gone in two days
 # (errors, 14.4 times the allowed rate) or five (latency, 6 times), and only
 # while it is still burning: the 5-minute window must agree with the hour.
@@ -18,12 +18,12 @@ groups:
       # Prometheus 3 stores the bucket exported as le="30" as le="30.0"; version 2 keeps it.
       - record: millrace:slow_jobs:ratio_rate5m
         expr: >
-          1 - sum(rate(millrace_job_latency_seconds_bucket{class="cpu",le=~"30([.]0)?"}[5m]))
-          / sum(rate(millrace_job_latency_seconds_count{class="cpu"}[5m]))
+          1 - sum(rate(millrace_job_latency_seconds_bucket{tool="panorama",le=~"30([.]0)?"}[5m]))
+          / sum(rate(millrace_job_latency_seconds_count{tool="panorama"}[5m]))
       - record: millrace:slow_jobs:ratio_rate1h
         expr: >
-          1 - sum(rate(millrace_job_latency_seconds_bucket{class="cpu",le=~"30([.]0)?"}[1h]))
-          / sum(rate(millrace_job_latency_seconds_count{class="cpu"}[1h]))
+          1 - sum(rate(millrace_job_latency_seconds_bucket{tool="panorama",le=~"30([.]0)?"}[1h]))
+          / sum(rate(millrace_job_latency_seconds_count{tool="panorama"}[1h]))
 
       - alert: ApiErrorBudgetBurn
         expr: millrace:api_errors:ratio_rate1h > 14.4 * 0.005 and millrace:api_errors:ratio_rate5m > 14.4 * 0.005

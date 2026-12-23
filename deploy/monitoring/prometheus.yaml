@@ -8,5 +8,5 @@ scrape_configs:
   - job_name: api
     dns_sd_configs: [{ names: [api], type: A, port: 9090, refresh_interval: 5s }]
   # One address per replica, so a scaled or restarted worker is found by itself.
-  - job_name: worker
-    dns_sd_configs: [{ names: [worker], type: A, port: 9090, refresh_interval: 5s }]
+  - job_name: tools
+    dns_sd_configs: [{ names: [tools], type: A, port: 9090, refresh_interval: 5s }]

@@ -66,17 +66,37 @@ services:
       s3: { condition: service_healthy }
     restart: unless-stopped
 
+  # Never started: the program and the helper that every tool's image contains.
   worker:
     build: { context: ../.., target: worker }
     image: millrace/worker:dev
+    deploy: { replicas: 0 }
+
+  # One service for each tool. A tool needs its image and nothing else here: its worker
+  # registers it, and the API offers it from then on.
+  panorama: &tool
+    build:
+      context: ../../tools/panorama
+      additional_contexts: { worker: "service:worker" }
+    image: millrace/panorama:dev
     environment:
       <<: *deps
       SLOTS: 1
     deploy:
       replicas: ${WORKERS:-2}
+    networks: { default: { aliases: [tools] } } # where Prometheus finds every worker
     stop_grace_period: 30s
     depends_on: *healthy
     restart: unless-stopped
+
+  scene:
+    <<: *tool
+    build:
+      context: ../../tools/scene
+      additional_contexts: { worker: "service:worker" }
+    image: millrace/scene:dev
+    deploy:
+      replicas: 1
 
   jaeger:
     profiles: [monitoring]
