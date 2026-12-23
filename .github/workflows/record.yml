@@ -1,4 +1,5 @@
-# Records the runs the demo page replays, on a clean machine. Download the artifact into demo/runs.
+# Records the runs the demo page replays, and measures load, on clean machines.
+# The first two artifacts go into demo/runs, the last into the README.
 name: Record
 
 on: workflow_dispatch
@@ -21,7 +22,7 @@ jobs:
           for scenario in worker queue; do
             for try in 1 2 3 4; do go run ./demo/record -out runs $scenario && break; test $try != 4; done
           done
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with: { name: compose, path: runs }
 
   kubernetes:
@@ -34,5 +35,23 @@ jobs:
         with: { go-version-file: go.mod }
       - run: make kind
       - run: go run ./demo/record -out runs burst
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with: { name: kubernetes, path: runs/burst.json }
+
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - run: make up
+        env: { WORKERS: "3", RATE_PER_SECOND: "1000" } # every simulated user shares one key
+      # A rate above what the workers can do fails its thresholds, which is a result too.
+      - run: |
+          mkdir runs && chmod 777 runs
+          for rate in 2 4 6 8; do
+            docker run --rm --network host -v "$PWD:/src" -w /src grafana/k6:2.4.0 run --quiet \
+              -e RATE=$rate -e DURATION=60s --summary-export runs/rate-$rate.json test/load/load.js || test $? = 99
+          done
+      - uses: actions/upload-artifact@v7
+        with: { name: load, path: runs }

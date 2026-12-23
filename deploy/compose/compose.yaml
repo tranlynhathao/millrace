@@ -9,6 +9,7 @@ x-deps: &deps
   S3_ACCESS_KEY: millrace-dev
   S3_SECRET_KEY: millrace-dev-secret
   LEASE: ${LEASE:-30s}
+  RATE_PER_SECOND: ${RATE_PER_SECOND:-20} # requests, for each key
   OTEL_EXPORTER_OTLP_ENDPOINT: ${TRACES_TO:-} # set by `make monitoring`
 
 services:

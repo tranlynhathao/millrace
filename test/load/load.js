@@ -49,7 +49,6 @@ export function setup() {
 }
 
 export default function (inputs) {
-  const submitted = Date.now();
   const reply = http.post(`${SERVER}/v1/jobs`, JSON.stringify({ inputs, version: 0 }), { headers });
   if (!check(reply, { accepted: (r) => r.status === 202 })) return;
   const url = `${SERVER}/v1/jobs/${reply.json("id")}`;
@@ -60,7 +59,7 @@ export default function (inputs) {
     const state = job.status === 200 ? job.json("state") : "unknown";
     if (state === "queued" || state === "running") continue;
     check(state, { succeeded: (s) => s === "succeeded" });
-    latency.add(Date.now() - submitted);
+    latency.add(new Date(job.json("finished_at")) - new Date(job.json("created_at")));
     finished.add(1);
     return;
   }
