@@ -1,10 +1,10 @@
 # Millrace
 
-Panorama stitching as a service. Clients upload photos straight to object storage and submit a job; workers
-run [Seam](https://github.com/tranlynhathao/seam)'s C++ engine and scale with the queue.
+Turns programs and AI models into tools that other software can rely on. Write one file that describes your program;
+Millrace gives it an HTTP API, a queue, workers that scale, and a place in the tool list of any AI agent.
 
 **[Watch it fail](https://tranlynhathao.github.io/millrace/)**: recorded runs where a worker is killed, the queue stops
-and a burst of jobs arrives.
+and a burst of jobs arrives, and a room that one of the tools rebuilt in 3D from two photos.
 
 <a href="https://tranlynhathao.github.io/millrace/#queue"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/outage.dark.svg">
@@ -15,15 +15,19 @@ and a burst of jobs arrives.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/service.dark.svg">
-  <img src="docs/diagrams/service.light.svg" width="880" alt="A client uploads photos to object storage and submits a job to the API. The API writes the job and its queue message to Postgres in one transaction, and a relay publishes the message to NATS JetStream. Workers take jobs from the queue, hold a lease and record the result in Postgres, and read photos from and write panoramas to object storage, where the client downloads them.">
+  <img src="docs/diagrams/service.light.svg" width="880" alt="A client, which can be an AI agent, uploads files to object storage and submits a job to the API. The API writes the job and its queue message to Postgres in one transaction, and a relay publishes the message to NATS JetStream, which has one queue for each tool. Workers, each running one tool, take jobs from their queue, hold a lease and record the result in Postgres, and read files from and write results to object storage, where the client downloads them.">
 </picture>
 
 - **An accepted job is not lost.** The job and its queue message are written in one Postgres transaction and
   relayed to NATS JetStream, so the API keeps accepting jobs while the queue is down.
 - **A dead worker does not lose or double a result.** Workers hold a lease; when it runs out another worker takes
   the job over, and a fencing number keeps the first one from writing its result late.
-- **Bad photos fail once, broken machines are retried.** Photos that do not overlap are a final answer. Crashes and
+- **A bad input fails once, a broken machine is retried.** What the tool refuses is a final answer. Crashes and
   timeouts are retried with backoff, then kept in a dead-letter stream.
+- **A model is loaded once.** A tool can stay running between jobs, so only its start pays for loading. With KEDA it
+  runs no worker at all while there is nothing to do.
+- **A tool does not see the service's keys.** It gets its files and parameters, and an environment without the
+  addresses and passwords that its worker holds.
 - **One trace per job.** OpenTelemetry spans run from the request through the queue to each step of the worker.
 
 ## Run it
@@ -32,22 +36,89 @@ Needs Docker and Go.
 
 ```sh
 git clone --recurse-submodules https://github.com/tranlynhathao/millrace && cd millrace
-make up           # Postgres, NATS, object storage, the API and two workers
-make e2e          # stitch, refuse, kill a worker, stop the queue
+make up           # Postgres, NATS, object storage, the API and the two tools below
+make e2e          # use the tools, refuse bad jobs, kill a worker, stop the queue
 make monitoring   # dashboards on http://localhost:53000, traces on http://localhost:53001
 ```
 
 ```sh
-export MILLRACE_KEY=millrace-dev-key MILLRACE_SERVER=http://localhost:58080
-go run ./cmd/millctl -out panorama.jpg left.jpg right.jpg
+go install ./cmd/millctl
+export MILLRACE_KEY=millrace-dev-key
+millctl tools
+millctl run panorama -mode crop left.jpg right.jpg   # writes panorama.jpg
+millctl run scene -points 500000 room1.jpg room2.jpg # writes scene.glb
 ```
+
+| Tool | What it does | How it runs |
+|---|---|---|
+| [`panorama`](tools/panorama) | stitches 2 to 8 photos with [Seam](https://github.com/tranlynhathao/seam), a C++ engine | a command for each job |
+| [`scene`](tools/scene) | rebuilds a place in 3D with [Depth Anything 3 Small](https://huggingface.co/depth-anything/DA3-SMALL) | stays running, with its model in memory |
 
 `make kind` installs the Helm chart in a local cluster, where KEDA adds workers as the queue grows, and
 `make kind-e2e` checks it. `make help` lists the rest.
 
+## Give it to an AI agent
+
+`millctl mcp` offers every tool of a server over the [Model Context Protocol](https://modelcontextprotocol.io). It runs
+beside the agent and can read and write in one folder only. For most agents this is the whole setup:
+
+```json
+{
+  "mcpServers": {
+    "millrace": {
+      "command": "millctl",
+      "args": ["mcp", "-root", "/path/to/project"],
+      "env": { "MILLRACE_SERVER": "http://localhost:58080", "MILLRACE_KEY": "millrace-dev-key" }
+    }
+  }
+}
+```
+
+## Add a tool
+
+A tool is a folder with a program and a `tool.yaml`. Nothing in the service changes: a worker that starts with the
+file registers the tool, and the API checks every job against it.
+
+```yaml
+name: thumbnail
+revision: 1 # raise it with every change of this file
+description: Makes a small copy of a picture.
+inputs:
+  description: The picture.
+  min: 1
+  max: 1
+  types: [image/jpeg, image/png]
+params:
+  width: { type: integer, minimum: 16, maximum: 1024, default: 256, description: Width in pixels. }
+outputs:
+  - { name: small.jpg, type: image/jpeg, description: The small copy. }
+run:
+  serve: [python, main.py] # or command: [program, --width, "{width}", --out, "{out}/small.jpg", "{inputs}"]
+```
+
+```python
+import millrace
+from PIL import Image
+
+
+def run(params, inputs, out):
+    picture = Image.open(inputs[0]).convert("RGB")
+    if picture.width < params["width"]:
+        raise millrace.Refused("too_small", "the picture is already smaller")  # final, not retried
+    picture.thumbnail((params["width"], picture.height))
+    picture.save(out / "small.jpg")
+    return {"height": picture.height}
+
+
+millrace.serve(run)
+```
+
+Its image copies the worker, as [`tools/scene/Dockerfile`](tools/scene/Dockerfile) does. Then it needs an entry in
+[`compose.yaml`](deploy/compose/compose.yaml) or in the chart's [`tools`](deploy/chart/values.yaml).
+
 ## Load
 
-Three workers, two small photos a job, one minute at each rate. Everything, the load generator included, shares one
+Three `panorama` workers, two small photos a job, one minute at each rate. Everything, the load generator included, shares one
 4-core GitHub Actions machine.
 
 | Jobs offered | Accepted and finished | Median time | 95th percentile |
@@ -65,14 +136,15 @@ The [Record workflow](.github/workflows/record.yml) makes these numbers and the 
 | Path | What |
 |---|---|
 | `internal/store`, `internal/relay`, `internal/worker` | jobs and outbox, the relay, leases and retries |
-| `internal/api`, `client`, `cmd/millctl` | the HTTP API, a Go client, a command line |
-| `engine` | Seam as a command that reports JSON |
+| `internal/tool`, `sdk/python` | `tool.yaml`, how a tool is run, the helper for tools in Python |
+| `internal/api`, `client`, `cmd/millctl` | the HTTP API, a Go client, the command line and the MCP server |
+| `tools` | the two tools |
 | `deploy` | Compose, the Helm chart, a kind cluster, alerts and their tests |
 | `test` | end-to-end tests and a load test |
 | `demo` | the replay page, its recordings and the program that makes them |
 
 ## License
 
-[Apache 2.0](LICENSE). Seam, the submodule in `engine/seam`, is a separate project that this licence does not cover;
-[its credits](https://github.com/tranlynhathao/seam#credits) name its authors. The photos and panoramas in `demo/runs`
-come from Wikimedia Commons under CC BY-SA 3.0 or CC0; the replay page credits their authors.
+[Apache 2.0](LICENSE). Seam, the submodule in `tools/panorama/seam`, is a separate project that this licence does not cover;
+[its credits](https://github.com/tranlynhathao/seam#credits) name its authors. The photos in `demo/runs` and
+what was made from them come from Wikimedia Commons under CC BY-SA 3.0 or CC0; the replay page credits their authors.
