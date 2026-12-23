@@ -1,0 +1,9 @@
+{
+  "identities": [
+    {
+      "name": "seam-dev",
+      "credentials": [{ "accessKey": "seam-dev", "secretKey": "seam-dev-secret" }],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]
+    }
+  ]
+}

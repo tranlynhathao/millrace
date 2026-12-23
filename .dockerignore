@@ -1,0 +1,10 @@
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!engine/CMakeLists.txt
+!engine/seamd.cpp
+!engine/seam/src
+!engine/seam/tools/gen_brief_pattern.cpp
+!engine/seam/vendor
