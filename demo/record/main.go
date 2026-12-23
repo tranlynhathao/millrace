@@ -222,7 +222,10 @@ func record(ctx context.Context, name string, s scenario, photos, out string) er
 // collect puts the recording together from what the service logged.
 func (r *recorder) collect(ctx context.Context, name string, s scenario) (run, error) {
 	result := run{Scenario: name, Recorded: r.start.UTC().Truncate(time.Second), Lease: s.lease.Milliseconds(),
-		Machine: fmt.Sprintf("%d CPU cores, %s", runtime.NumCPU(), runtime.GOARCH)}
+		Machine: fmt.Sprintf("a machine with %d CPU cores (%s)", runtime.NumCPU(), runtime.GOARCH)}
+	if os.Getenv("GITHUB_ACTIONS") != "" {
+		result.Machine = strings.Replace(result.Machine, "a machine", "a GitHub Actions machine", 1)
+	}
 	published, err := r.in.published(ctx)
 	if err != nil {
 		return result, err
@@ -280,6 +283,7 @@ func (r *recorder) collect(ctx context.Context, name string, s scenario) (run, e
 		if len(j.Attempts) == 0 || j.Attempts[len(j.Attempts)-1].Outcome != "succeeded" {
 			return result, fmt.Errorf("the logs do not explain job %s: %+v", j.ID, j.Attempts)
 		}
+		j.Published = min(j.Published, j.Attempts[0].From) // a worker can be quicker than the queue's answer to the relay
 		result.End = max(result.End, j.Finished)
 	}
 	result.End += 1500

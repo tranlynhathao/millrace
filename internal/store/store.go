@@ -350,16 +350,18 @@ func (s *Store) PublishOutbox(ctx context.Context, limit int, publish func(Outbo
 		return 0, err
 	}
 	var done []int64
+	var times []time.Time // now() would be when this transaction began, before waiting for the queue
 	var firstErr error
 	for _, m := range batch {
 		if err := publish(m); err != nil {
 			firstErr = err
 			break // keep order: later messages wait for this one
 		}
-		done = append(done, m.ID)
+		done, times = append(done, m.ID), append(times, time.Now())
 	}
 	if len(done) > 0 {
-		if _, err := tx.Exec(ctx, "UPDATE outbox SET published_at = now() WHERE id = ANY($1)", done); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE outbox SET published_at = at
+			FROM unnest($1::bigint[], $2::timestamptz[]) AS sent (id, at) WHERE outbox.id = sent.id`, done, times); err != nil {
 			return 0, err
 		}
 	}
