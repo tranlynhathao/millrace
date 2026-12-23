@@ -235,7 +235,7 @@ function pick(i) {
     events.push([a.from, k ? `The lease has run out. ${name} takes the job over.` : `${name} takes the job.`]);
     if (a.outcome === "killed") events.push([a.to, `${name} is killed. The job stays locked until the lease of ${run.lease / 1000} s ends.`, true]);
     else if (a.outcome !== "succeeded") events.push([a.to, `${name} gives the job back.`]);
-    else events.push([job.finished, `Finished: ${a.ms.download} ms to fetch the photos, ${a.ms.engine} ms to stitch, ${a.ms.upload} ms to store the panorama.`]);
+    else events.push([job.finished, `Finished: ${a.ms.download} ms to fetch the photos, ${a.ms.run} ms to stitch, ${a.ms.upload} ms to store the panorama.`]);
   });
   $("events").replaceChildren(...events.map(([at, words, bad]) => {
     const li = document.createElement("li");

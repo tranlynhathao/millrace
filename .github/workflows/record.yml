@@ -22,6 +22,7 @@ jobs:
           for scenario in worker queue; do
             for try in 1 2 3 4; do go run ./demo/record -out runs $scenario && break; test $try != 4; done
           done
+      - run: go run ./demo/record -out runs scene
       - uses: actions/upload-artifact@v7
         with: { name: compose, path: runs }
 

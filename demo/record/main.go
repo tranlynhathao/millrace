@@ -4,6 +4,7 @@
 //	go run ./demo/record -out demo/runs worker   # kill a worker in the middle of a job
 //	go run ./demo/record -out demo/runs queue    # stop the queue for ten seconds
 //	go run ./demo/record -out demo/runs burst    # in the kind cluster: many jobs at once
+//	go run ./demo/record -out demo/runs scene    # start the tool that rebuilds a room in 3D, and use it
 //
 // Nothing in a recording is made up: times come from the service's own logs
 // and database, and from Docker or Kubernetes.
@@ -137,15 +138,21 @@ func (r *recorder) at(t time.Time) int64 { return t.Sub(r.start).Milliseconds() 
 func main() {
 	log.SetFlags(log.Ltime)
 	out := flag.String("out", "demo/runs", "folder to write to")
-	photos := flag.String("photos", "engine/seam/test-images", "folder of test images")
+	photos := flag.String("photos", "tools/panorama/seam/test-images", "folder of test images")
 	flag.Parse()
 	name := flag.Arg(0)
-	s, ok := scenarios[name]
-	if !ok {
-		log.Fatalf("name a scenario: worker, queue or burst")
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
+	if name == "scene" {
+		if err := recordScene(ctx, *photos, *out); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	s, ok := scenarios[name]
+	if !ok {
+		log.Fatalf("name a scenario: worker, queue, burst or scene")
+	}
 	if err := record(ctx, name, s, *photos, *out); err != nil {
 		log.Fatal(err)
 	}
@@ -170,7 +177,7 @@ func record(ctx context.Context, name string, s scenario, photos, out string) er
 
 	acted := make(chan error, 1)
 	for i := range s.jobs {
-		created, err := r.api.Submit(ctx, uuid.NewString(), client.Request{Inputs: keys[i%len(groups)]})
+		created, err := r.api.Submit(ctx, uuid.NewString(), client.Request{Tool: "panorama", Inputs: keys[i%len(groups)]})
 		if err != nil {
 			return fmt.Errorf("job %d: %w", i, err)
 		}
@@ -212,23 +219,31 @@ func record(ctx context.Context, name string, s scenario, photos, out string) er
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
-	text, err := json.MarshalIndent(result, "", " ")
-	if err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(out, name+".json"), append(text, '\n'), 0o644); err != nil {
+	if err := write(filepath.Join(out, name+".json"), result); err != nil {
 		return err
 	}
 	return r.pictures(ctx, s, photos, out)
 }
 
+func write(path string, v any) error {
+	text, err := json.MarshalIndent(v, "", " ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(text, '\n'), 0o644)
+}
+
+func machine() string {
+	where := "a machine"
+	if os.Getenv("GITHUB_ACTIONS") != "" {
+		where = "a GitHub Actions machine"
+	}
+	return fmt.Sprintf("%s with %d CPU cores (%s)", where, runtime.NumCPU(), runtime.GOARCH)
+}
+
 // collect puts the recording together from what the service logged.
 func (r *recorder) collect(ctx context.Context, name string, s scenario) (run, error) {
-	result := run{Scenario: name, Recorded: r.start.UTC().Truncate(time.Second), Lease: s.lease.Milliseconds(),
-		Machine: fmt.Sprintf("a machine with %d CPU cores (%s)", runtime.NumCPU(), runtime.GOARCH)}
-	if os.Getenv("GITHUB_ACTIONS") != "" {
-		result.Machine = strings.Replace(result.Machine, "a machine", "a GitHub Actions machine", 1)
-	}
+	result := run{Scenario: name, Recorded: r.start.UTC().Truncate(time.Second), Lease: s.lease.Milliseconds(), Machine: machine()}
 	published, err := r.in.published(ctx)
 	if err != nil {
 		return result, err
@@ -301,7 +316,7 @@ func (r *recorder) pictures(ctx context.Context, s scenario, photos, out string)
 		var first []byte
 		for i := g; i < len(r.jobs); i += len(groups) {
 			var got bytes.Buffer
-			if err := r.api.Download(ctx, r.jobs[i], &got); err != nil {
+			if err := r.api.Download(ctx, r.jobs[i].Outputs[0], &got); err != nil {
 				return err
 			}
 			if first == nil {

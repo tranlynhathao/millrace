@@ -89,7 +89,7 @@ func inspect(ctx context.Context, names ...string) ([]container, error) {
 
 func (compose) workers(ctx context.Context, r *recorder) ([]worker, []mark, error) {
 	out, err := command(ctx, "docker", "ps", "--all", "--quiet", "--filter", "label=com.docker.compose.project=millrace",
-		"--filter", "label=com.docker.compose.service=worker")
+		"--filter", "label=com.docker.compose.service=panorama")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -140,7 +140,7 @@ func kubectl(ctx context.Context, args ...string) ([]byte, error) {
 }
 
 func (kind) workers(ctx context.Context, r *recorder) ([]worker, []mark, error) {
-	out, err := kubectl(ctx, "get", "pods", "-l", "app.kubernetes.io/component=worker-cpu", "-o", "json")
+	out, err := kubectl(ctx, "get", "pods", "-l", "app.kubernetes.io/component=panorama", "-o", "json")
 	if err != nil {
 		return nil, nil, err
 	}

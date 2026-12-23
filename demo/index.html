@@ -4,16 +4,17 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Millrace: a job service taken through failures</title>
-    <meta name="description" content="Recorded runs of a panorama stitching service: a worker is killed, the queue stops, a burst of jobs arrives. Follow every job from the request to its panorama.">
+    <meta name="description" content="A service that runs programs and AI models as jobs, taken through failures. Follow every job of a recorded run, and turn a room that one of its tools rebuilt in 3D.">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 3h5v5h4v5h5' fill='none' stroke='%230b7285' stroke-width='3'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="app.css">
     <script type="module" src="app.js"></script>
+    <script type="module" src="scene.js"></script>
   </head>
   <body>
     <header>
       <h1>Millrace</h1>
       <p>
-        A service that stitches photos into panoramas, recorded while parts of it were made to fail.
+        A service that runs programs and AI models as jobs, recorded while parts of it were made to fail.
         <a href="https://github.com/tranlynhathao/millrace">Source on GitHub</a>
       </p>
     </header>
@@ -56,7 +57,43 @@
         </div>
         <figure>
           <img id="panorama" alt="">
-          <figcaption><span id="photos"></span><span id="caption"></span></figcaption>
+          <figcaption><span class="photos" id="photos"></span><span id="caption"></span></figcaption>
+        </figure>
+      </section>
+
+      <section class="tool" aria-labelledby="any">
+        <div>
+          <h2 id="any">Stitching is one tool. This one rebuilds a room.</h2>
+          <p>
+            A tool is a program and a file that describes it. The service needs no change for a new one: once a worker
+            starts with it, the API, the command line and AI agents can use it.
+          </p>
+          <pre tabindex="0" aria-label="tools/scene/tool.yaml, shortened"><code><b>name:</b> scene
+<b>description:</b> Rebuilds a place in 3D
+<b>inputs:</b>
+  <b>max:</b> 8
+  <b>types:</b> [image/jpeg, image/png, image/webp]
+<b>params:</b>
+  <b>points:</b> { <b>type:</b> integer, <b>default:</b> 200000 }
+<b>outputs:</b>
+  - { <b>name:</b> scene.glb, <b>type:</b> model/gltf-binary }
+<b>run:</b>
+  <b>serve:</b> [python, main.py]</code></pre>
+          <p id="warm"></p>
+        </div>
+        <figure>
+          <div class="view">
+            <canvas id="scene" tabindex="0" role="img" aria-label="A room as coloured points in 3D: a wooden floor, a fireplace and a long counter. Drag, or use the arrow keys, to turn it."></canvas>
+            <p id="scene-state" role="status">Loading the room</p>
+            <div class="zoom">
+              <button type="button" id="closer" aria-label="Closer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+              <button type="button" id="farther" aria-label="Farther"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button>
+            </div>
+          </div>
+          <figcaption>
+            <span class="photos"><img src="runs/photo-5.jpg" alt=""><img src="runs/photo-6.jpg" alt=""></span>
+            <span>Two photos in, a room out. Drag to turn it.</span>
+          </figcaption>
         </figure>
       </section>
     </main>
@@ -69,7 +106,8 @@
         <a href="https://commons.wikimedia.org/wiki/File:Manchester_Liverpool_Road_railway_station_02.JPG">Liverpool Road station</a> by Vera de Kok,
         <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>;
         <a href="https://commons.wikimedia.org/wiki/File:Autumn_in_Quebec_City_(view_from_Levis,_panorama_set-DSC_0453).png">Québec</a> by Wilfredor, CC BY-SA 3.0 and CC0.
-        Scaled down and stitched here; the panoramas are under the licence of their photos.
+        Scaled down, stitched and rebuilt in 3D here; the results are under the licence of their photos. The room was made with
+        <a href="https://huggingface.co/depth-anything/DA3-SMALL">Depth Anything 3 Small</a>, Apache 2.0.
       </p>
     </footer>
   </body>
