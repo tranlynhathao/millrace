@@ -114,7 +114,8 @@ millrace.serve(run)
 ```
 
 Its image copies the worker, as [`tools/scene/Dockerfile`](tools/scene/Dockerfile) does. Then it needs an entry in
-[`compose.yaml`](deploy/compose/compose.yaml) or in the chart's [`tools`](deploy/chart/values.yaml).
+[`compose.yaml`](deploy/compose/compose.yaml) or in the chart's [`tools`](deploy/chart/values.yaml). A tool stays listed
+after its workers are gone; to retire it, delete its rows from the table `tools`.
 
 ## Load
 
@@ -123,12 +124,12 @@ Three `panorama` workers, two small photos a job, one minute at each rate. Every
 
 | Jobs offered | Accepted and finished | Median time | 95th percentile |
 |---|---|---|---|
-| 2 a second | 120 of 120 | 0.55 s | 0.58 s |
-| 4 a second | 241 of 241 | 0.72 s | 0.85 s |
-| 6 a second | 361 of 361 | 15.0 s | 27.9 s |
-| 8 a second | 477 of 477 | 30.4 s | 57.0 s |
+| 2 a second | 121 of 121 | 0.48 s | 0.50 s |
+| 4 a second | 241 of 241 | 0.48 s | 0.52 s |
+| 6 a second | 361 of 361 | 6.0 s | 11.1 s |
+| 8 a second | 481 of 481 | 18.4 s | 35.0 s |
 
-Three workers are full at about 4 jobs a second. Beyond that the queue grows and jobs finish later; none is lost.
+Three workers are full at about 5 jobs a second. Beyond that the queue grows and jobs finish later; none is lost.
 The [Record workflow](.github/workflows/record.yml) makes these numbers and the runs on the replay page.
 
 ## Where things are
