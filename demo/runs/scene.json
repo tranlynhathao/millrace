@@ -1,0 +1,44 @@
+{
+ "recorded": "2026-12-23T13:16:11Z",
+ "machine": "a GitHub Actions machine with 4 CPU cores (amd64)",
+ "start_ms": 934,
+ "run_ms": [
+  1149,
+  996,
+  1034,
+  990,
+  1044,
+  1045
+ ],
+ "made": {
+  "points": 120000,
+  "cameras": [
+   {
+    "position": [
+     -0.0001,
+     0.0001,
+     0.0001
+    ],
+    "looks_along": [
+     -0.0002,
+     -0.0001,
+     -1.0
+    ],
+    "field_of_view": 59.8
+   },
+   {
+    "position": [
+     0.011,
+     0.0009,
+     0.0014
+    ],
+    "looks_along": [
+     0.3959,
+     -0.0127,
+     -0.9182
+    ],
+    "field_of_view": 59.5
+   }
+  ]
+ }
+}
