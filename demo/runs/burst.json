@@ -1,0 +1,537 @@
+{
+ "scenario": "burst",
+ "recorded": "2026-12-23T11:51:55Z",
+ "machine": "a GitHub Actions machine with 4 CPU cores (amd64)",
+ "lease": 30000,
+ "end": 16788,
+ "workers": [
+  {
+   "name": "millrace-worker-cpu-7f86b7444-k7v82",
+   "up": [
+    {
+     "from": 0
+    }
+   ]
+  },
+  {
+   "name": "millrace-worker-cpu-7f86b7444-4q5gx",
+   "up": [
+    {
+     "from": 8274
+    }
+   ]
+  },
+  {
+   "name": "millrace-worker-cpu-7f86b7444-chxjm",
+   "up": [
+    {
+     "from": 8274
+    }
+   ]
+  },
+  {
+   "name": "millrace-worker-cpu-7f86b7444-mdnjz",
+   "up": [
+    {
+     "from": 8274
+    }
+   ]
+  }
+ ],
+ "marks": [
+  {
+   "at": 8274,
+   "what": "worker added"
+  },
+  {
+   "at": 8274,
+   "what": "worker added"
+  },
+  {
+   "at": 8274,
+   "what": "worker added"
+  }
+ ],
+ "jobs": [
+  {
+   "id": "1635b432",
+   "group": 0,
+   "created": 1000,
+   "published": 1007,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 1018,
+     "to": 2262,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 10,
+      "engine": 1216,
+      "upload": 15
+     }
+    }
+   ],
+   "finished": 2262
+  },
+  {
+   "id": "9a5d7a21",
+   "group": 1,
+   "created": 1011,
+   "published": 1017,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 2264,
+     "to": 3045,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 5,
+      "engine": 764,
+      "upload": 8
+     }
+    }
+   ],
+   "finished": 3045
+  },
+  {
+   "id": "e0d0d094",
+   "group": 2,
+   "created": 1019,
+   "published": 1022,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 3046,
+     "to": 3688,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 5,
+      "engine": 628,
+      "upload": 7
+     }
+    }
+   ],
+   "finished": 3688
+  },
+  {
+   "id": "d615fb4b",
+   "group": 3,
+   "created": 1025,
+   "published": 1030,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 3690,
+     "to": 4898,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 6,
+      "engine": 1190,
+      "upload": 10
+     }
+    }
+   ],
+   "finished": 4898
+  },
+  {
+   "id": "3890b9f9",
+   "group": 4,
+   "created": 1033,
+   "published": 1037,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 4900,
+     "to": 5951,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 6,
+      "engine": 1034,
+      "upload": 9
+     }
+    }
+   ],
+   "finished": 5951
+  },
+  {
+   "id": "4ff564cc",
+   "group": 5,
+   "created": 1038,
+   "published": 1041,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 5953,
+     "to": 6894,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "engine": 929,
+      "upload": 6
+     }
+    }
+   ],
+   "finished": 6894
+  },
+  {
+   "id": "0ddd58fd",
+   "group": 0,
+   "created": 1043,
+   "published": 1045,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 6896,
+     "to": 8111,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 5,
+      "engine": 1193,
+      "upload": 14
+     }
+    }
+   ],
+   "finished": 8111
+  },
+  {
+   "id": "28677a84",
+   "group": 1,
+   "created": 1046,
+   "published": 1050,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 8113,
+     "to": 9112,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "engine": 929,
+      "upload": 63
+     }
+    }
+   ],
+   "finished": 9112
+  },
+  {
+   "id": "a7144101",
+   "group": 2,
+   "created": 1051,
+   "published": 1053,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 9124,
+     "to": 10192,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 14,
+      "engine": 1041,
+      "upload": 9
+     }
+    }
+   ],
+   "finished": 10192
+  },
+  {
+   "id": "2d53866f",
+   "group": 3,
+   "created": 1055,
+   "published": 1057,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 9162,
+     "to": 10985,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 33,
+      "engine": 1772,
+      "upload": 14
+     }
+    }
+   ],
+   "finished": 10985
+  },
+  {
+   "id": "abebe931",
+   "group": 4,
+   "created": 1059,
+   "published": 1061,
+   "attempts": [
+    {
+     "worker": 3,
+     "from": 9236,
+     "to": 10837,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 17,
+      "engine": 1565,
+      "upload": 11
+     }
+    }
+   ],
+   "finished": 10837
+  },
+  {
+   "id": "6241fa76",
+   "group": 5,
+   "created": 1064,
+   "published": 1067,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 9227,
+     "to": 10697,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 15,
+      "engine": 1437,
+      "upload": 14
+     }
+    }
+   ],
+   "finished": 10697
+  },
+  {
+   "id": "d1cf02d7",
+   "group": 0,
+   "created": 1068,
+   "published": 1070,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 10196,
+     "to": 11983,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 12,
+      "engine": 1749,
+      "upload": 22
+     }
+    }
+   ],
+   "finished": 11983
+  },
+  {
+   "id": "738960de",
+   "group": 1,
+   "created": 1072,
+   "published": 1075,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 10702,
+     "to": 11951,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 24,
+      "engine": 1211,
+      "upload": 10
+     }
+    }
+   ],
+   "finished": 11951
+  },
+  {
+   "id": "5da590b0",
+   "group": 2,
+   "created": 1076,
+   "published": 1078,
+   "attempts": [
+    {
+     "worker": 3,
+     "from": 10840,
+     "to": 11797,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 7,
+      "engine": 940,
+      "upload": 8
+     }
+    }
+   ],
+   "finished": 11797
+  },
+  {
+   "id": "334b9dac",
+   "group": 3,
+   "created": 1080,
+   "published": 1083,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 10989,
+     "to": 12787,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 13,
+      "engine": 1754,
+      "upload": 21
+     }
+    }
+   ],
+   "finished": 12787
+  },
+  {
+   "id": "bc5d3cb4",
+   "group": 4,
+   "created": 1084,
+   "published": 1087,
+   "attempts": [
+    {
+     "worker": 3,
+     "from": 11800,
+     "to": 13435,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 12,
+      "engine": 1607,
+      "upload": 14
+     }
+    }
+   ],
+   "finished": 13435
+  },
+  {
+   "id": "4d7ab2d0",
+   "group": 5,
+   "created": 1089,
+   "published": 1091,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 11953,
+     "to": 13424,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 12,
+      "engine": 1444,
+      "upload": 11
+     }
+    }
+   ],
+   "finished": 13424
+  },
+  {
+   "id": "f81c1dcf",
+   "group": 0,
+   "created": 1092,
+   "published": 1094,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 11995,
+     "to": 13740,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 8,
+      "engine": 1709,
+      "upload": 23
+     }
+    }
+   ],
+   "finished": 13740
+  },
+  {
+   "id": "1b5a70aa",
+   "group": 1,
+   "created": 1096,
+   "published": 1098,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 12791,
+     "to": 13977,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 9,
+      "engine": 1160,
+      "upload": 14
+     }
+    }
+   ],
+   "finished": 13977
+  },
+  {
+   "id": "2498b726",
+   "group": 2,
+   "created": 1100,
+   "published": 1103,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 13428,
+     "to": 14423,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 9,
+      "engine": 970,
+      "upload": 12
+     }
+    }
+   ],
+   "finished": 14423
+  },
+  {
+   "id": "e816233d",
+   "group": 3,
+   "created": 1104,
+   "published": 1107,
+   "attempts": [
+    {
+     "worker": 3,
+     "from": 13439,
+     "to": 15122,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 13,
+      "engine": 1656,
+      "upload": 10
+     }
+    }
+   ],
+   "finished": 15122
+  },
+  {
+   "id": "367d16f0",
+   "group": 4,
+   "created": 1108,
+   "published": 1110,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 13754,
+     "to": 15184,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 19,
+      "engine": 1398,
+      "upload": 9
+     }
+    }
+   ],
+   "finished": 15184
+  },
+  {
+   "id": "8f29046f",
+   "group": 5,
+   "created": 1113,
+   "published": 1115,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 13982,
+     "to": 15288,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 13,
+      "engine": 1285,
+      "upload": 6
+     }
+    }
+   ],
+   "finished": 15288
+  }
+ ]
+}
