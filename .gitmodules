@@ -1,0 +1,3 @@
+[submodule "engine/seam"]
+	path = engine/seam
+	url = https://github.com/tranlynhathao/seam.git
