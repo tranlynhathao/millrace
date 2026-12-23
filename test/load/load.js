@@ -12,7 +12,7 @@ import { Counter, Trend } from "k6/metrics";
 const SERVER = __ENV.MILLRACE_SERVER || "http://localhost:58080";
 const headers = { Authorization: `Bearer ${__ENV.MILLRACE_KEY || "millrace-dev-key"}`, "Content-Type": "application/json" };
 const RATE = Number(__ENV.RATE || 1);
-const PHOTOS = __ENV.PHOTOS || "../../engine/seam/test-images/small";
+const PHOTOS = __ENV.PHOTOS || "../../tools/panorama/seam/test-images/small";
 const photos = ["img1.jpg", "img2.jpg"].map((name) => open(`${PHOTOS}/${name}`, "b"));
 
 const latency = new Trend("job_latency", true);
@@ -49,7 +49,7 @@ export function setup() {
 }
 
 export default function (inputs) {
-  const reply = http.post(`${SERVER}/v1/jobs`, JSON.stringify({ inputs, version: 0 }), { headers });
+  const reply = http.post(`${SERVER}/v1/jobs`, JSON.stringify({ tool: "panorama", inputs }), { headers });
   if (!check(reply, { accepted: (r) => r.status === 202 })) return;
   const url = `${SERVER}/v1/jobs/${reply.json("id")}`;
   for (;;) {

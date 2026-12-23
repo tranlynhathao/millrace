@@ -6,6 +6,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"image/jpeg"
@@ -16,12 +17,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tranlynhathao/millrace/client"
 )
@@ -39,7 +42,7 @@ var api = &client.Client{
 }
 
 func photo(size, name string) string {
-	return filepath.Join("..", "..", "engine", "seam", "test-images", size, name)
+	return filepath.Join("..", "..", "tools", "panorama", "seam", "test-images", size, name)
 }
 
 func within(t *testing.T, d time.Duration) context.Context {
@@ -49,17 +52,38 @@ func within(t *testing.T, d time.Duration) context.Context {
 	return ctx
 }
 
-func submit(ctx context.Context, t *testing.T, mode string, photos ...string) client.Job {
+func submitTo(ctx context.Context, t *testing.T, tool string, params map[string]any, files ...string) client.Job {
 	t.Helper()
-	keys, err := api.Upload(ctx, photos...)
+	keys, err := api.Upload(ctx, files...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	job, err := api.Submit(ctx, uuid.NewString(), client.Request{Inputs: keys, Mode: mode})
+	job, err := api.Submit(ctx, uuid.NewString(), client.Request{Tool: tool, Params: params, Inputs: keys})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return job
+}
+
+func submit(ctx context.Context, t *testing.T, mode string, photos ...string) client.Job {
+	t.Helper()
+	return submitTo(ctx, t, "panorama", map[string]any{"mode": mode}, photos...)
+}
+
+// download returns the only file a job made.
+func download(ctx context.Context, t *testing.T, job client.Job, name string) []byte {
+	t.Helper()
+	if len(job.Outputs) != 1 || job.Outputs[0].Name != name {
+		t.Fatalf("the job made %+v, want only %s", job.Outputs, name)
+	}
+	var buf bytes.Buffer
+	if err := api.Download(ctx, job.Outputs[0], &buf); err != nil {
+		t.Fatal(err)
+	}
+	if int64(buf.Len()) != job.Outputs[0].Bytes {
+		t.Fatalf("got %d bytes of %d", buf.Len(), job.Outputs[0].Bytes)
+	}
+	return buf.Bytes()
 }
 
 func wait(ctx context.Context, t *testing.T, id string) client.Job {
@@ -98,11 +122,7 @@ func TestStitch(t *testing.T) {
 			if job.State != "succeeded" || job.Attempts != 1 {
 				t.Fatalf("job ended %s after %d attempts: %s", job.State, job.Attempts, job.Error)
 			}
-			var buf bytes.Buffer
-			if err := api.Download(ctx, job, &buf); err != nil {
-				t.Fatal(err)
-			}
-			img, err := jpeg.Decode(&buf)
+			img, err := jpeg.Decode(bytes.NewReader(download(ctx, t, job, "panorama.jpg")))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -123,7 +143,7 @@ func TestPermanentFailuresAreNotRetried(t *testing.T) {
 		photos     []string
 	}{
 		{"photos that do not overlap", "no_panorama", []string{photo("small", "img1.jpg"), photo("small", "img4.jpg")}},
-		{"a file that is not a photo", "unreadable_image", []string{photo("small", "img1.jpg"), notes}},
+		{"a file that is not a photo", "wrong_type", []string{photo("small", "img1.jpg"), notes}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -132,7 +152,7 @@ func TestPermanentFailuresAreNotRetried(t *testing.T) {
 			if job.State != "failed" || job.ErrorKind != c.kind || job.Attempts != 1 {
 				t.Fatalf("got %s/%s after %d attempts, want failed/%s after 1", job.State, job.ErrorKind, job.Attempts, c.kind)
 			}
-			if strings.Contains(job.Error, "/") {
+			if strings.Contains(job.Error, "/work") || strings.Contains(job.Error, "/tmp") {
 				t.Fatalf("the error shows a path on the worker: %s", job.Error)
 			}
 		})
@@ -146,7 +166,7 @@ func TestIdempotency(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := uuid.NewString()
-	req := client.Request{Inputs: keys}
+	req := client.Request{Tool: "panorama", Inputs: keys}
 	first, err := api.Submit(ctx, key, req)
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +175,7 @@ func TestIdempotency(t *testing.T) {
 	if err != nil || again.ID != first.ID {
 		t.Fatalf("repeated request gave job %s, %v; want %s", again.ID, err, first.ID)
 	}
-	req.Mode = "crop"
+	req.Params = map[string]any{"mode": "crop"}
 	_, err = api.Submit(ctx, key, req)
 	status(t, err, http.StatusUnprocessableEntity)
 }
@@ -169,9 +189,125 @@ func TestRefusals(t *testing.T) {
 	_, err = api.Get(ctx, uuid.NewString())
 	status(t, err, http.StatusNotFound)
 
+	keys, err := api.Upload(ctx, photo("small", "img1.jpg"), photo("small", "img2.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	other := "uploads/" + uuid.NewString() + "/"
-	_, err = api.Submit(ctx, "", client.Request{Inputs: []string{other + "a", other + "b"}})
-	status(t, err, http.StatusUnprocessableEntity)
+	for name, r := range map[string]client.Request{
+		"someone else's files": {Tool: "panorama", Inputs: []string{other + "a", other + "b"}},
+		"no such tool":         {Tool: "toaster", Inputs: keys},
+		"no tool":              {Inputs: keys},
+		"too few files":        {Tool: "panorama", Inputs: keys[:1]},
+		"a wrong value":        {Tool: "panorama", Inputs: keys, Params: map[string]any{"mode": "zoom"}},
+		"an unknown parameter": {Tool: "panorama", Inputs: keys, Params: map[string]any{"size": 3}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := api.Submit(ctx, "", r)
+			status(t, err, http.StatusUnprocessableEntity)
+		})
+	}
+}
+
+// The scene tool keeps its model in memory: only its first job may wait for it.
+func TestScene(t *testing.T) {
+	ctx := within(t, 4*time.Minute)
+	job := submitTo(ctx, t, "scene", map[string]any{"points": 5000},
+		photo("small", "img7.jpg"), photo("small", "img8.jpg"), photo("small", "img9.jpg"))
+	if job = wait(ctx, t, job.ID); job.State != "succeeded" {
+		t.Fatalf("job ended %s: %s", job.State, job.Error)
+	}
+	var result struct {
+		Points  int
+		Cameras []struct {
+			LooksAlong [3]float64 `json:"looks_along"`
+		}
+	}
+	if err := json.Unmarshal(job.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Points != 5000 || len(result.Cameras) != 3 {
+		t.Fatalf("got %s", job.Result)
+	}
+	// These photos were taken turning to the right.
+	if c := result.Cameras; !(c[0].LooksAlong[0] < c[1].LooksAlong[0] && c[1].LooksAlong[0] < c[2].LooksAlong[0]) {
+		t.Errorf("the cameras do not turn right: %+v", c)
+	}
+	glb := download(ctx, t, job, "scene.glb")
+	if len(glb) < 5000*20 || string(glb[:4]) != "glTF" || int(binary.LittleEndian.Uint32(glb[8:])) != len(glb) {
+		t.Fatalf("%d bytes starting with %q are not a glTF file", len(glb), glb[:4])
+	}
+}
+
+// An agent finds the tools by itself, uses one, and cannot leave its folder.
+func TestAgent(t *testing.T) {
+	ctx := within(t, 4*time.Minute)
+	bin := filepath.Join(t.TempDir(), "millctl")
+	if out, err := exec.CommandContext(ctx, "go", "build", "-o", bin, "../../cmd/millctl").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	folder := t.TempDir()
+	for _, name := range []string{"img1.jpg", "img2.jpg"} {
+		b, err := os.ReadFile(photo("small", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(folder, name), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(bin, "mcp", "-root", folder)
+	cmd.Env = append(os.Environ(), "MILLRACE_SERVER="+api.Server, "MILLRACE_KEY="+api.Key)
+	agent, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	tools, err := agent.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, tool := range tools.Tools {
+		names = append(names, tool.Name)
+	}
+	if !slices.Contains(names, "panorama") || !slices.Contains(names, "scene") {
+		t.Fatalf("the agent sees %v", names)
+	}
+	ask := func(files ...string) (string, bool) {
+		t.Helper()
+		got, err := agent.CallTool(ctx, &mcp.CallToolParams{Name: "panorama",
+			Arguments: map[string]any{"files": files, "folder": "made/here", "mode": "crop"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Content[0].(*mcp.TextContent).Text, got.IsError
+	}
+	if text, failed := ask("img1.jpg", filepath.Join(folder, "img2.jpg")); failed {
+		t.Fatal(text)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "made/here/panorama.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	outside, err := filepath.Abs(photo("small", "img1.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text, failed := ask(outside, "img2.jpg"); !failed {
+		t.Fatalf("read a file outside its folder: %s", text)
+	}
+}
+
+// Whatever a tool's program does, it must not get the keys its worker holds.
+func TestToolsCannotReadTheWorkersKeys(t *testing.T) {
+	if os.Getenv("E2E_COMPOSE") == "" {
+		t.Skip("E2E_COMPOSE is not set")
+	}
+	out, err := exec.CommandContext(t.Context(), "docker", "exec", "millrace-scene-1", "python", "-u", "-c",
+		"import os; print(os.getuid()); open('/proc/1/environ').read()").CombinedOutput()
+	if err == nil || !strings.HasPrefix(string(out), "65532\n") || !strings.Contains(string(out), "PermissionError") {
+		t.Fatalf("a program with the worker's user got %v: %s", err, out)
+	}
 }
 
 // TestWorkerKilled kills a worker with SIGKILL in the middle of a job. The
@@ -263,7 +399,7 @@ func TestTrace(t *testing.T) {
 	job := submit(ctx, t, "whole", photo("small", "img1.jpg"), photo("small", "img2.jpg"))
 	wait(ctx, t, job.ID)
 	want := map[string]string{"POST /v1/jobs": "", "publish": "POST /v1/jobs", "attempt": "publish",
-		"download": "attempt", "engine": "attempt", "upload": "attempt"}
+		"download": "attempt", "run": "attempt", "upload": "attempt"}
 	var got map[string]string
 	for !maps.Equal(got, want) { // spans are sent in batches, a few seconds after they end
 		select {
@@ -337,7 +473,7 @@ func TestWorkersScale(t *testing.T) {
 	workers := func() int {
 		t.Helper()
 		out, err := exec.CommandContext(ctx, "kubectl", "--context", "kind-millrace", "get", "deployment",
-			"millrace-worker-cpu", "-o", "jsonpath={.status.readyReplicas}").Output()
+			"millrace-panorama", "-o", "jsonpath={.status.readyReplicas}").Output()
 		if err != nil {
 			t.Fatalf("kubectl: %v", err)
 		}
