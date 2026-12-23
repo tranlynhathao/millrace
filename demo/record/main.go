@@ -52,6 +52,9 @@ var scenarios = map[string]scenario{
 		if i < 0 {
 			return errors.New("the kill hit no job")
 		}
+		if r.Jobs[i].Attempts[0].To-r.Jobs[i].Attempts[0].From < 100 {
+			return errors.New("the kill came before the work had begun")
+		}
 		if waited := r.Jobs[i].Attempts[1].From - r.Jobs[i].Attempts[0].To; waited > r.Lease+3000 {
 			return fmt.Errorf("the job waited %d ms for a new worker", waited)
 		}
@@ -367,6 +370,7 @@ func killWorker(ctx context.Context, r *recorder) error {
 		if j.State != "running" {
 			continue
 		}
+		time.Sleep(150 * time.Millisecond) // well into the stitching
 		container := strings.Split(j.Worker, "-")[0] // the host name, which Docker takes from the id
 		if _, err := command(ctx, "docker", "kill", "--signal", "KILL", container); err != nil {
 			return err
