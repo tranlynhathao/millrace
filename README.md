@@ -43,3 +43,8 @@ go run ./cmd/seamctl -out panorama.jpg left.jpg right.jpg
 | `engine` | Seam as a command that reports JSON |
 | `deploy` | Compose, the Helm chart, a kind cluster, alerts and their tests |
 | `test` | end-to-end tests and a load test |
+
+## License
+
+[Apache 2.0](LICENSE). Seam, the submodule in `engine/seam`, is a separate project that this licence does not cover;
+[its credits](https://github.com/tranlynhathao/seam#credits) name its authors.
