@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -241,4 +242,39 @@ func TestQueueOutage(t *testing.T) {
 		t.Fatalf("got %s (%s), want succeeded", done.State, done.Error)
 	}
 	t.Logf("finished %s after the queue came back", time.Since(back).Round(100*time.Millisecond))
+}
+
+func TestWorkersScale(t *testing.T) {
+	if os.Getenv("E2E_KUBE") == "" {
+		t.Skip("E2E_KUBE is not set")
+	}
+	ctx := within(t, 8*time.Minute)
+	workers := func() int {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, "kubectl", "--context", "kind-seam", "get", "deployment",
+			"seam-worker-cpu", "-o", "jsonpath={.status.readyReplicas}").Output()
+		if err != nil {
+			t.Fatalf("kubectl: %v", err)
+		}
+		n, _ := strconv.Atoi(string(out)) // empty means none
+		return n
+	}
+	before := workers()
+	submitted := time.Now()
+	var queued []client.Job
+	for range 6 {
+		queued = append(queued, submit(ctx, t, "whole", photo("large", "img1.jpg"), photo("large", "img2.jpg")))
+	}
+	for workers() <= before {
+		if ctx.Err() != nil {
+			t.Fatalf("still %d workers with %d jobs submitted", before, len(queued))
+		}
+		time.Sleep(time.Second)
+	}
+	t.Logf("from %d to %d workers after %s", before, workers(), time.Since(submitted).Round(time.Second))
+	for _, job := range queued {
+		if done := wait(ctx, t, job.ID); done.State != "succeeded" {
+			t.Fatalf("got %s (%s), want succeeded", done.State, done.Error)
+		}
+	}
 }

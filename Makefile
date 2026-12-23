@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f deploy/compose/compose.yaml
 
-.PHONY: help test lint engine up monitoring down logs e2e
+.PHONY: help test lint engine up monitoring down logs e2e kind kind-e2e kind-down
 
 help: ## Show the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "%-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -31,3 +31,22 @@ logs: ## Follow the api and worker logs
 
 e2e: ## Check the running service end to end
 	E2E_COMPOSE=1 go test -tags e2e -count 1 -v ./test/e2e
+
+# Every command names the cluster, so none can reach another one by accident.
+KUBECTL := kubectl --context kind-seam
+HELM := helm --kube-context kind-seam
+
+kind: ## Install the chart with KEDA in a local kind cluster, on http://localhost:58180
+	kind get clusters | grep -qx seam || kind create cluster --config deploy/kind/cluster.yaml
+	$(COMPOSE) build api worker
+	kind load docker-image --name seam seam-cloud/api:dev seam-cloud/worker:dev
+	$(HELM) upgrade --install keda keda --repo https://kedacore.github.io/charts --version 2.21.2 --namespace keda --create-namespace --wait
+	$(KUBECTL) apply -f deploy/kind/dependencies.yaml
+	$(KUBECTL) wait --for=condition=Available --timeout=5m deployment/postgres deployment/nats deployment/s3
+	$(HELM) upgrade --install seam deploy/chart -f deploy/kind/values.yaml --wait --timeout 5m
+
+kind-e2e: ## Check the service in the cluster, scaling included
+	SEAM_SERVER=http://localhost:58180 E2E_KUBE=1 go test -tags e2e -count 1 -v ./test/e2e
+
+kind-down: ## Delete the local cluster
+	kind delete cluster --name seam

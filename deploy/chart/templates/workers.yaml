@@ -1,0 +1,87 @@
+{{- range $class, $worker := .Values.workers }}
+{{- $labels := include "seam.labels" (dict "root" $ "component" (printf "worker-%s" $class)) }}
+{{- $name := printf "%s-worker-%s" $.Release.Name $class }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+spec:
+  {{- if not $.Values.keda.enabled }}
+  replicas: {{ $worker.scaling.min }}
+  {{- end }}
+  selector:
+    matchLabels: {{- $labels | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- $labels | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      # Longer than GRACE (25 s): a worker finishes its photo or hands the job back, then exits.
+      terminationGracePeriodSeconds: 40
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      {{- with $worker.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $worker.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ include "seam.image" (dict "root" $ "image" $worker.image) }}
+          imagePullPolicy: {{ $worker.image.pullPolicy }}
+          securityContext: {{- include "seam.locked" $ | nindent 12 }}
+          env:
+            - { name: WORKER_CLASS, value: {{ $class | quote }} }
+            - { name: SLOTS, value: {{ $worker.slots | quote }} }
+            - name: WORKER_ID
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            {{- include "seam.env" $ | nindent 12 }}
+          envFrom:
+            - secretRef: { name: {{ $.Values.existingSecret }} }
+          ports:
+            - { name: metrics, containerPort: 9090 }
+          livenessProbe:
+            httpGet: { path: /metrics, port: metrics }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources: {{- toYaml $worker.resources | nindent 12 }}
+          volumeMounts:
+            - { name: work, mountPath: /work }
+      volumes:
+        - name: work
+          emptyDir: { sizeLimit: 2Gi }
+{{- if $.Values.keda.enabled }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ $name }}
+  labels: {{- $labels | nindent 4 }}
+spec:
+  scaleTargetRef: { name: {{ $name }} }
+  minReplicaCount: {{ $worker.scaling.min }}
+  maxReplicaCount: {{ $worker.scaling.max }}
+  pollingInterval: 5
+  cooldownPeriod: {{ $worker.scaling.cooldownSeconds }}
+  # Losing sight of the queue must not remove the workers that are emptying it.
+  fallback: { failureThreshold: 3, replicas: {{ max 1 $worker.scaling.min }}, behavior: currentReplicasIfHigher }
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown: { stabilizationWindowSeconds: {{ $worker.scaling.cooldownSeconds }} }
+  triggers:
+    - type: nats-jetstream
+      metadata:
+        natsServerMonitoringEndpoint: {{ $.Values.keda.natsMonitoring | quote }}
+        account: $G
+        stream: JOBS
+        consumer: workers-{{ $class }}
+        lagThreshold: {{ $worker.scaling.jobsPerWorker | quote }}
+{{- end }}
+{{- end }}
