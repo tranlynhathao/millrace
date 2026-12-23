@@ -1,0 +1,7 @@
+.build/
+/bin/
+*.test
+*.out
+.env
+.terraform/
+*.tfstate*
