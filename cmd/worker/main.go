@@ -1,8 +1,11 @@
-// Command worker takes jobs of one class off the queue and runs the engine.
+// Command worker runs one tool: it takes the tool's jobs off their queue and
+// does them. It is a static binary, to be copied into the tool's image next to
+// the manifest that TOOL names. With -register it only makes the tool known.
 package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -14,46 +17,50 @@ import (
 
 	"github.com/tranlynhathao/millrace/internal/blob"
 	"github.com/tranlynhathao/millrace/internal/config"
-	"github.com/tranlynhathao/millrace/internal/engine"
 	"github.com/tranlynhathao/millrace/internal/obs"
 	"github.com/tranlynhathao/millrace/internal/queue"
 	"github.com/tranlynhathao/millrace/internal/store"
+	"github.com/tranlynhathao/millrace/internal/tool"
 	"github.com/tranlynhathao/millrace/internal/worker"
 )
 
 func main() {
+	register := flag.Bool("register", false, "register the tool and exit")
+	flag.Parse()
 	log := obs.Logger("worker")
-	if err := run(log); err != nil {
+	if err := run(log, *register); err != nil {
 		log.Error("exit", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger) error {
+func run(log *slog.Logger, registerOnly bool) error {
+	if err := hideMemory(); err != nil {
+		return err
+	}
 	r := &config.Reader{}
 	deps := config.ReadDeps(r, "worker")
 	host, _ := os.Hostname()
 	w := &worker.Worker{
 		ID:      r.String("WORKER_ID", fmt.Sprintf("%s-%s", host, uuid.NewString()[:8])),
-		Class:   r.String("WORKER_CLASS", "cpu"),
 		Slots:   r.Int("SLOTS", 1),
 		Lease:   deps.Queue.AckWait,
 		WorkDir: r.String("WORK_DIR", os.TempDir()),
 		Grace:   r.Duration("GRACE", 25*time.Second),
-		Engine: engine.Runner{
-			Binary:    r.String("ENGINE", "seamd"),
-			Timeout:   r.Duration("ENGINE_TIMEOUT", 2*time.Minute),
-			MaxPixels: int64(r.Int("MAX_PIXELS", 50_000_000)),
-		},
 	}
+	manifest := r.String("TOOL", "tool.yaml")
 	if err := r.Err(); err != nil {
 		return err
 	}
 	if w.Slots < 1 || w.Lease < 3*time.Second {
 		return fmt.Errorf("need SLOTS >= 1 and LEASE >= 3s")
 	}
-	log = log.With("worker_id", w.ID, "class", w.Class)
-	w.Log = log
+	t, err := tool.Load(manifest)
+	if err != nil {
+		return err
+	}
+	log = log.With("worker_id", w.ID, "tool", t.Name)
+	w.Tool, w.Log = t, log
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -73,6 +80,9 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer st.Close()
+	if err := st.RegisterTool(startup, t); err != nil {
+		return err
+	}
 	bs, err := blob.New(deps.Blob)
 	if err != nil {
 		return err
@@ -82,10 +92,16 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer q.Close()
+	if registerOnly {
+		// The autoscaler watches the consumer, so it must be there before any worker is.
+		_, err := q.Consumer(startup, t.Name)
+		log.Info("registered", "revision", t.Revision)
+		return err
+	}
 	w.Store, w.Blob, w.Queue = st, bs, q
 
 	go obs.ServeMetrics(ctx, deps.MetricsAddr, log)
-	log.Info("started", "slots", w.Slots, "lease", w.Lease)
+	log.Info("started", "revision", t.Revision, "slots", w.Slots, "lease", w.Lease)
 	err = w.Run(ctx)
 	log.Info("stopped")
 	return err

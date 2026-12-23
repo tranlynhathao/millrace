@@ -1,0 +1,20 @@
+name: panorama
+revision: 1
+description: Stitches overlapping photos taken from one spot into a single wide picture.
+inputs:
+  description: The photos, from left to right, each overlapping the next.
+  min: 2
+  max: 8
+  types: [image/jpeg, image/png]
+params:
+  mode:
+    enum: [whole, crop, fill]
+    default: whole
+    description: What to do with the empty corners. Keep them, cut them off, or warp the picture to fill them.
+outputs:
+  - name: panorama.jpg
+    type: image/jpeg
+    description: The stitched picture.
+run:
+  command: [seamd, --mode, "{mode}", --out, "{out}/panorama.jpg", "{inputs}"]
+  final_exit_codes: [2, 3] # photos that do not overlap, or that cannot be read

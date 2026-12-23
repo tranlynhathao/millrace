@@ -15,7 +15,7 @@ lint: ## Formatting and static checks
 	cd deploy/monitoring && promtool test rules rules_test.yaml
 
 engine: ## Build the stitching engine for this machine
-	cmake -S engine -B .build/engine -G Ninja && cmake --build .build/engine
+	cmake -S tools/panorama -B .build/engine -G Ninja && cmake --build .build/engine
 
 up: ## Start the service on http://localhost:58080
 	$(COMPOSE) up --build --detach --wait
@@ -26,8 +26,8 @@ monitoring: ## Add Grafana, on http://localhost:53000, and Jaeger, on http://loc
 down: ## Stop it and delete its data
 	$(COMPOSE) --profile monitoring down --volumes
 
-logs: ## Follow the api and worker logs
-	$(COMPOSE) logs --follow api worker
+logs: ## Follow the logs of the api and the tools
+	$(COMPOSE) logs --follow api panorama scene
 
 e2e: ## Check the running service end to end; after `make monitoring`, its traces too with E2E_TRACES=http://localhost:53001
 	E2E_COMPOSE=1 go test -tags e2e -count 1 -v ./test/e2e
@@ -38,8 +38,8 @@ HELM := helm --kube-context kind-millrace
 
 kind: ## Install the chart with KEDA in a local kind cluster, on http://localhost:58180
 	kind get clusters | grep -qx millrace || kind create cluster --config deploy/kind/cluster.yaml
-	$(COMPOSE) build api worker
-	kind load docker-image --name millrace millrace/api:dev millrace/worker:dev
+	$(COMPOSE) build
+	kind load docker-image --name millrace millrace/api:dev millrace/panorama:dev millrace/scene:dev
 	$(HELM) upgrade --install keda keda --repo https://kedacore.github.io/charts --version 2.21.2 --namespace keda --create-namespace --wait
 	$(KUBECTL) apply -f deploy/kind/dependencies.yaml
 	$(KUBECTL) wait --for=condition=Available --timeout=5m deployment/postgres deployment/nats deployment/s3

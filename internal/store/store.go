@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/tranlynhathao/millrace/internal/jobs"
+	"github.com/tranlynhathao/millrace/internal/tool"
 )
 
 //go:embed migrations/*.sql
@@ -143,6 +144,42 @@ func (s *Store) Authenticate(ctx context.Context, key string) (uuid.UUID, error)
 	return id, err
 }
 
+// ErrRevisionChanged means a manifest changed without a new revision.
+var ErrRevisionChanged = errors.New("this revision was registered with a different manifest: raise the revision")
+
+// RegisterTool makes a tool known to clients. Doing it again changes nothing.
+func (s *Store) RegisterTool(ctx context.Context, t *tool.Tool) error {
+	manifest, err := json.Marshal(t)
+	if err != nil {
+		return err
+	}
+	var same bool
+	err = s.pool.QueryRow(ctx, `
+		INSERT INTO tools (name, revision, manifest) VALUES ($1, $2, $3)
+		ON CONFLICT (name, revision) DO UPDATE SET registered_at = tools.registered_at
+		RETURNING manifest = $3`, t.Name, t.Revision, manifest).Scan(&same)
+	if err == nil && !same {
+		err = fmt.Errorf("%s revision %d: %w", t.Name, t.Revision, ErrRevisionChanged)
+	}
+	return err
+}
+
+// Tools returns the newest revision of every tool, or of the one named.
+func (s *Store) Tools(ctx context.Context, name string) ([]*tool.Tool, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT ON (name) manifest FROM tools WHERE $1 IN ('', name) ORDER BY name, revision DESC`, name)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (*tool.Tool, error) {
+		var manifest []byte
+		if err := row.Scan(&manifest); err != nil {
+			return nil, err
+		}
+		return tool.Parse(manifest)
+	})
+}
+
 // CreateJob stores a job and its queue message in one transaction. With an
 // idempotency key that was used before for the same request, it returns the
 // existing job and created=false.
@@ -160,10 +197,10 @@ func (s *Store) CreateJob(ctx context.Context, owner uuid.UUID, idemKey string, 
 	}
 	id := uuid.New()
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO jobs (id, owner, idempotency_key, request_hash, class, version, mode, inputs, max_attempts)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO jobs (id, owner, idempotency_key, request_hash, tool, params, inputs, max_attempts)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (owner, idempotency_key) DO NOTHING`,
-		id, owner, key, spec.Hash(), spec.Class(), spec.Version, string(spec.Mode), spec.Inputs, maxAttempts)
+		id, owner, key, spec.Hash(), spec.Tool, spec.Params, spec.Inputs, maxAttempts)
 	if err != nil {
 		return job, false, err
 	}
@@ -184,7 +221,7 @@ func (s *Store) CreateJob(ctx context.Context, owner uuid.UUID, idemKey string, 
 	payload, _ := json.Marshal(jobs.Message{JobID: id}) // a Message always marshals
 	hdrs, _ := json.Marshal(headers)
 	if _, err := tx.Exec(ctx, "INSERT INTO outbox (job_id, subject, payload, headers) VALUES ($1, $2, $3, $4)",
-		id, jobs.Subject(spec.Class()), payload, hdrs); err != nil {
+		id, jobs.Subject(spec.Tool), payload, hdrs); err != nil {
 		return job, false, err
 	}
 	if _, err := tx.Exec(ctx, "SELECT pg_notify('outbox', '')"); err != nil {
@@ -201,24 +238,27 @@ type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-const jobColumns = `id, owner, version, mode, inputs, class, state, attempts, max_attempts, epoch, coalesce(worker, ''),
-	coalesce(result_key, ''), result, coalesce(error_kind, ''), coalesce(error, ''), created_at, started_at, finished_at,
+const jobColumns = `id, owner, tool, coalesce(tool_revision, 0), params, inputs, state, attempts, max_attempts, epoch,
+	coalesce(worker, ''), result, coalesce(outputs, '[]'), coalesce(error_kind, ''), coalesce(error, ''), created_at, started_at, finished_at,
 	coalesce(greatest(0, extract(epoch FROM lease_until - now())), 0)::float8`
 
 func scanJob(row pgx.Row) (jobs.Job, error) {
 	var j jobs.Job
-	var mode, state string
-	var result []byte
+	var state string
+	var params, result, outputs []byte
 	var leaseLeft float64
-	err := row.Scan(&j.ID, &j.Owner, &j.Spec.Version, &mode, &j.Spec.Inputs, &j.Class, &state, &j.Attempts,
-		&j.MaxAttempts, &j.Epoch, &j.Worker, &j.ResultKey, &result, &j.ErrorKind, &j.Error, &j.CreatedAt, &j.StartedAt,
-		&j.FinishedAt, &leaseLeft)
+	err := row.Scan(&j.ID, &j.Owner, &j.Tool, &j.Revision, &params, &j.Inputs, &state, &j.Attempts, &j.MaxAttempts,
+		&j.Epoch, &j.Worker, &result, &outputs, &j.ErrorKind, &j.Error, &j.CreatedAt, &j.StartedAt, &j.FinishedAt,
+		&leaseLeft)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return j, ErrNotFound
 	}
-	j.Spec.Mode, j.State, j.Result = jobs.Mode(mode), jobs.State(state), result
+	if err != nil {
+		return j, err
+	}
+	j.Params, j.State, j.Result = params, jobs.State(state), result
 	j.LeaseLeft = time.Duration(leaseLeft * float64(time.Second))
-	return j, err
+	return j, json.Unmarshal(outputs, &j.Outputs)
 }
 
 func (s *Store) getJob(ctx context.Context, q querier, owner, id uuid.UUID) (jobs.Job, error) {
@@ -235,17 +275,18 @@ func (s *Store) Job(ctx context.Context, id uuid.UUID) (jobs.Job, error) {
 	return scanJob(s.pool.QueryRow(ctx, "SELECT "+jobColumns+" FROM jobs WHERE id = $1", id))
 }
 
-// Claim makes worker the owner of a queued job, or of a running job whose
-// lease ran out (its worker died). It returns the job with its new attempt
+// Claim makes worker, which runs the given revision of the tool, the owner of
+// a queued job, or of a running job whose lease ran out (its worker died). It returns the job with its new attempt
 // number, or claimed=false with the job as it is when someone else holds it
 // or it is finished.
-func (s *Store) Claim(ctx context.Context, id uuid.UUID, worker string, lease time.Duration) (job jobs.Job, claimed bool, err error) {
+func (s *Store) Claim(ctx context.Context, id uuid.UUID, worker string, revision int,
+	lease time.Duration) (job jobs.Job, claimed bool, err error) {
 	job, err = scanJob(s.pool.QueryRow(ctx, `
 		UPDATE jobs SET state = 'running', attempts = attempts + 1, epoch = epoch + 1, worker = $2,
-			lease_until = now() + $3 * interval '1 millisecond', started_at = coalesce(started_at, now()),
+			tool_revision = $4, lease_until = now() + $3 * interval '1 millisecond', started_at = coalesce(started_at, now()),
 			error_kind = NULL, error = NULL
 		WHERE id = $1 AND (state = 'queued' OR (state = 'running' AND lease_until < now()))
-		RETURNING `+jobColumns, id, worker, lease.Milliseconds()))
+		RETURNING `+jobColumns, id, worker, lease.Milliseconds(), revision))
 	if errors.Is(err, ErrNotFound) {
 		job, err = s.Job(ctx, id)
 		return job, false, err
@@ -264,9 +305,13 @@ func (s *Store) Extend(ctx context.Context, id uuid.UUID, epoch int64, lease tim
 // Succeed records the result of an attempt. Like every update below it is
 // fenced by the claim's epoch: a worker whose lease was taken over cannot
 // overwrite the new owner's outcome.
-func (s *Store) Succeed(ctx context.Context, id uuid.UUID, epoch int64, resultKey string, result json.RawMessage) (bool, error) {
-	return s.finish(ctx, `UPDATE jobs SET state = 'succeeded', result_key = $3, result = $4, finished_at = now(),
-		lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, resultKey, result)
+func (s *Store) Succeed(ctx context.Context, id uuid.UUID, epoch int64, result json.RawMessage, outputs []jobs.Output) (bool, error) {
+	files, err := json.Marshal(outputs)
+	if err != nil {
+		return false, err
+	}
+	return s.finish(ctx, `UPDATE jobs SET state = 'succeeded', result = $3, outputs = $4, finished_at = now(),
+		lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, result, files)
 }
 
 // Fail ends an attempt that failed. A permanent failure (the request's fault)

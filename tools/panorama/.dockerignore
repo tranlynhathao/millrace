@@ -1,0 +1,7 @@
+*
+!CMakeLists.txt
+!seamd.cpp
+!tool.yaml
+!seam/src
+!seam/tools/gen_brief_pattern.cpp
+!seam/vendor

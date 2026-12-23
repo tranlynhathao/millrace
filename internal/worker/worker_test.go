@@ -7,7 +7,7 @@ import (
 
 func TestPublicMessageHidesTheCause(t *testing.T) {
 	for kind, want := range map[string]string{
-		"timeout":       "stitching took too long",
+		"timeout":       "the tool took too long",
 		"transient":     "a temporary problem on the server",
 		"engine_killed": "a temporary problem on the server",
 	} {

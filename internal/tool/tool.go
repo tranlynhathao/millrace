@@ -1,0 +1,234 @@
+// Package tool is what the service runs: a program described by a manifest.
+// The manifest says what the program takes and gives and how to start it, so
+// a new tool needs a manifest and an image, and no change to the service.
+package tool
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"mime"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"sigs.k8s.io/yaml"
+)
+
+// MaxInputs is the most files a job can have, whatever its tool.
+const MaxInputs = 32
+
+// Tool is a manifest.
+type Tool struct {
+	Name string `json:"name"`
+	// Revision grows with every change to the manifest. What a revision means
+	// never changes, so the revision a job ran with says what ran.
+	Revision    int    `json:"revision"`
+	Description string `json:"description"`
+	Inputs      Inputs `json:"inputs"`
+	// Params maps each parameter to its JSON Schema. One without a default
+	// must be given.
+	Params  map[string]*jsonschema.Schema `json:"params,omitempty"`
+	Outputs []Output                      `json:"outputs,omitempty"`
+	Run     Run                           `json:"run"`
+
+	dir    string // where the manifest is; the program starts there
+	params *jsonschema.Resolved
+}
+
+// Inputs are the files a job brings.
+type Inputs struct {
+	Description string `json:"description"`
+	Min         int    `json:"min"`
+	Max         int    `json:"max"`
+	MaxBytes    int64  `json:"max_bytes,omitempty"` // of one file; 0 leaves it to the service's limit
+	// Types are the kinds of file the tool reads. A worker looks at the first
+	// bytes of a file, not its name, and refuses any other kind.
+	Types []string `json:"types"`
+}
+
+// Output is a file every successful job leaves.
+type Output struct {
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	Description string `json:"description"`
+}
+
+// Run is how the program is started: Command once for each job, or Serve once
+// for many jobs, which suits a model that takes long to load.
+type Run struct {
+	Command []string `json:"command,omitempty"`
+	Serve   []string `json:"serve,omitempty"`
+	// Env is set for the program, which sees little of the worker's own.
+	Env map[string]string `json:"env,omitempty"`
+	// Timeout bounds one job, StartTimeout the loading before the first.
+	Timeout      Duration `json:"timeout,omitempty"`
+	StartTimeout Duration `json:"start_timeout,omitempty"`
+	// FinalExitCodes of a Command say that the job itself is at fault:
+	// trying it again would change nothing.
+	FinalExitCodes []int `json:"final_exit_codes,omitempty"`
+}
+
+// Duration is written like 90s in a manifest.
+type Duration time.Duration
+
+// UnmarshalJSON reads a duration string.
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return err
+	}
+	v, err := time.ParseDuration(s)
+	*d = Duration(v)
+	return err
+}
+
+// MarshalJSON writes a duration string.
+func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(time.Duration(d).String()) }
+
+// extensions are the kinds of file that can be told by their first bytes, and
+// the name endings programs expect of them.
+var extensions = map[string]string{
+	"image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/bmp": ".bmp",
+	"video/mp4": ".mp4", "video/webm": ".webm", "video/avi": ".avi",
+	"audio/mpeg": ".mp3", "audio/wave": ".wav", "application/ogg": ".ogg",
+	"application/pdf": ".pdf", "application/zip": ".zip", "application/x-gzip": ".gz", "text/plain": ".txt",
+}
+
+var (
+	toolName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	paramName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+	fileName  = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,79}$`)
+	// reserved names mean something else in a command or to a client.
+	reserved = []string{"inputs", "out", "files", "folder"}
+)
+
+// Load reads a manifest file.
+func Load(path string) (*Tool, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	t, err := Parse(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	t.dir, err = filepath.Abs(filepath.Dir(path))
+	return t, err
+}
+
+// Parse reads a manifest, in YAML or JSON, and checks it.
+func Parse(b []byte) (*Tool, error) {
+	var t Tool
+	if err := yaml.UnmarshalStrict(b, &t); err != nil {
+		return nil, err
+	}
+	if t.Run.Timeout == 0 {
+		t.Run.Timeout = Duration(2 * time.Minute)
+	}
+	if t.Run.StartTimeout == 0 {
+		t.Run.StartTimeout = Duration(2 * time.Minute)
+	}
+	return &t, t.check()
+}
+
+func (t *Tool) check() error {
+	switch {
+	case !toolName.MatchString(t.Name):
+		return fmt.Errorf("name %q must match %s", t.Name, toolName)
+	case t.Revision < 1:
+		return errors.New("revision starts at 1")
+	case t.Description == "":
+		return errors.New("description is empty; people and agents choose a tool by it")
+	case t.Inputs.Min < 0 || t.Inputs.Max < max(1, t.Inputs.Min) || t.Inputs.Max > MaxInputs:
+		return fmt.Errorf("inputs: %d to %d files is not a range within 0 to %d", t.Inputs.Min, t.Inputs.Max, MaxInputs)
+	case (len(t.Run.Command) == 0) == (len(t.Run.Serve) == 0):
+		return errors.New("run needs either command or serve")
+	case t.Run.Timeout < 0 || t.Run.StartTimeout < 0:
+		return errors.New("run: a timeout is negative")
+	}
+	for _, kind := range t.Inputs.Types {
+		if extensions[kind] == "" {
+			return fmt.Errorf("inputs: %q cannot be told from a file's first bytes; known: %s", kind,
+				strings.Join(slices.Sorted(maps.Keys(extensions)), ", "))
+		}
+	}
+	seen := map[string]bool{}
+	for _, o := range t.Outputs {
+		if !fileName.MatchString(o.Name) || seen[o.Name] {
+			return fmt.Errorf("outputs: %q is not a plain file name of its own", o.Name)
+		}
+		if _, _, err := mime.ParseMediaType(o.Type); err != nil {
+			return fmt.Errorf("outputs: type of %s: %w", o.Name, err)
+		}
+		seen[o.Name] = true
+	}
+	for name := range t.Params {
+		if !paramName.MatchString(name) || slices.Contains(reserved, name) {
+			return fmt.Errorf("params: %q is not a name a parameter can have", name)
+		}
+	}
+	for _, arg := range t.Run.Command {
+		for _, m := range placeholder.FindAllStringSubmatch(arg, -1) {
+			if t.Params[m[1]] == nil && m[1] != "inputs" && m[1] != "out" {
+				return fmt.Errorf("run: %s is not a parameter", m[0])
+			}
+		}
+		if strings.Contains(arg, "{inputs}") && arg != "{inputs}" {
+			return fmt.Errorf("run: {inputs} in %q must stand alone; it becomes one argument for each file", arg)
+		}
+	}
+	var err error
+	t.params, err = t.Schema().Resolve(&jsonschema.ResolveOptions{ValidateDefaults: true})
+	if err != nil {
+		return fmt.Errorf("params: %w", err)
+	}
+	return nil
+}
+
+// Schema is the JSON Schema of the parameters together.
+func (t *Tool) Schema() *jsonschema.Schema {
+	s := &jsonschema.Schema{Type: "object", Properties: map[string]*jsonschema.Schema{},
+		AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}}}
+	for _, name := range slices.Sorted(maps.Keys(t.Params)) {
+		s.Properties[name] = t.Params[name].CloneSchemas()
+		if t.Params[name].Default == nil {
+			s.Required = append(s.Required, name)
+		}
+	}
+	return s
+}
+
+// CheckParams returns params with the defaults filled in, or says what is
+// wrong with them.
+func (t *Tool) CheckParams(params json.RawMessage) (json.RawMessage, error) {
+	values := map[string]any{}
+	if len(params) > 0 {
+		if err := json.Unmarshal(params, &values); err != nil {
+			return nil, errors.New("params must be an object")
+		}
+	}
+	if values == nil { // a literal null
+		values = map[string]any{}
+	}
+	if err := t.params.ApplyDefaults(&values); err != nil {
+		return nil, err
+	}
+	if err := t.params.Validate(values); err != nil {
+		return nil, err
+	}
+	return json.Marshal(values)
+}
+
+// CheckInputs says whether a job can have n files.
+func (t *Tool) CheckInputs(n int) error {
+	if n < t.Inputs.Min || n > t.Inputs.Max {
+		return fmt.Errorf("%s takes %d to %d files, not %d", t.Name, t.Inputs.Min, t.Inputs.Max, n)
+	}
+	return nil
+}

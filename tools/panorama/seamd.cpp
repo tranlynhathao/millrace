@@ -1,10 +1,10 @@
-// seamd: the stitching engine as the worker runs it.
+// seamd: the stitching engine as the panorama tool runs it.
 //
 // Seam's own `stitch` program times several runs for benchmarking. A service
 // wants one run, a machine-readable report and exit codes that tell a bad
 // request from a broken machine, so this program wraps the same library code.
 //
-//   seamd --version N [--mode whole|crop|fill] [--max-pixels P] --out OUT IMG1 IMG2 [IMG3 ...]
+//   seamd [--version N] [--mode whole|crop|fill] [--max-pixels P] --out OUT IMG1 IMG2 [IMG3 ...]
 //
 // stdout: one JSON object. Exit codes:
 //   0   panorama written
@@ -52,7 +52,7 @@ auto json_escape(std::string_view s) -> std::string {
 }
 
 [[noreturn]] auto fail(Exit code, std::string_view kind, std::string_view message) -> void {
-  std::fputs(std::format("{{\"ok\":false,\"error\":\"{}\",\"message\":\"{}\"}}\n", kind, json_escape(message)).c_str(),
+  std::fputs(std::format("{{\"error\":\"{}\",\"message\":\"{}\"}}\n", kind, json_escape(message)).c_str(),
              stdout);
   std::exit((int)code);
 }
@@ -74,7 +74,7 @@ auto save(const std::string& path, const OwnedImage& img) -> bool {
 }  // namespace
 
 auto main(int argc, char** argv) -> int {
-  auto version = int32_t{-1};
+  auto version = int32_t{0};
   auto mode = std::string_view{"whole"};
   auto out = std::string{};
   auto max_pixels = uint64_t{50'000'000};  // per input photo
@@ -159,7 +159,7 @@ auto main(int argc, char** argv) -> int {
   if (!save(out, *result)) fail(Exit::internal, "write_failed", std::format("could not write {}", out));
   const auto encode_ms = ms_since(t0);
 
-  std::fputs(std::format("{{\"ok\":true,\"version\":{},\"images\":{},\"canvas\":[{},{}],\"size\":[{},{}],"
+  std::fputs(std::format("{{\"version\":{},\"images\":{},\"canvas\":[{},{}],\"size\":[{},{}],"
                          "\"timings_ms\":{{\"decode\":{:.3f},\"stitch\":{:.3f},\"frame\":{:.3f},\"encode\":{:.3f}}}}}\n",
                          version, loaded.size(), canvas_w, canvas_h, result->width, result->height, decode_ms, stitch_ms,
                          frame_ms, encode_ms)

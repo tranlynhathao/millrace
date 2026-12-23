@@ -1,5 +1,5 @@
-// Package api is the HTTP API clients use: upload photos, submit a job,
-// follow it, fetch the panorama.
+// Package api is the HTTP API clients use: see what tools there are, upload
+// files, submit a job, follow it, fetch what it made.
 package api
 
 import (
@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -25,6 +26,7 @@ import (
 	"github.com/tranlynhathao/millrace/internal/obs"
 	"github.com/tranlynhathao/millrace/internal/queue"
 	"github.com/tranlynhathao/millrace/internal/store"
+	"github.com/tranlynhathao/millrace/internal/tool"
 )
 
 // Server serves the API.
@@ -52,6 +54,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", s.ready)
+	mux.Handle("GET /v1/tools", s.authed(s.listTools))
+	mux.Handle("GET /v1/tools/{name}", s.authed(s.getTool))
 	mux.Handle("POST /v1/uploads", s.authed(s.createUploads))
 	mux.Handle("POST /v1/jobs", s.authed(s.createJob))
 	mux.Handle("GET /v1/jobs/{id}", s.authed(s.getJob))
@@ -149,6 +153,58 @@ func owner(r *http.Request) uuid.UUID { return r.Context().Value(ctxKey{}).(uuid
 
 func uploadPrefix(owner uuid.UUID) string { return "uploads/" + owner.String() + "/" }
 
+// toolView is what clients see of a tool: how to use it, not how it is run.
+type toolView struct {
+	Name        string             `json:"name"`
+	Revision    int                `json:"revision"`
+	Description string             `json:"description"`
+	Inputs      tool.Inputs        `json:"inputs"`
+	Params      *jsonschema.Schema `json:"params"`
+	Outputs     []tool.Output      `json:"outputs"`
+}
+
+func viewTool(t *tool.Tool) toolView {
+	return toolView{Name: t.Name, Revision: t.Revision, Description: t.Description, Inputs: t.Inputs,
+		Params: t.Schema(), Outputs: t.Outputs}
+}
+
+func (s *Server) listTools(w http.ResponseWriter, r *http.Request) {
+	tools, err := s.Store.Tools(r.Context(), "")
+	if err != nil {
+		s.unavailable(w, err)
+		return
+	}
+	views := make([]toolView, len(tools))
+	for i, t := range tools {
+		views[i] = viewTool(t)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tools": views})
+}
+
+func (s *Server) getTool(w http.ResponseWriter, r *http.Request) {
+	if t := s.tool(w, r, r.PathValue("name"), http.StatusNotFound); t != nil {
+		writeJSON(w, http.StatusOK, viewTool(t))
+	}
+}
+
+// tool finds a tool, or answers the request with code and returns nil.
+func (s *Server) tool(w http.ResponseWriter, r *http.Request, name string, code int) *tool.Tool {
+	var found []*tool.Tool
+	var err error
+	if name != "" { // an empty name would find them all
+		found, err = s.Store.Tools(r.Context(), name)
+	}
+	if err != nil {
+		s.unavailable(w, err)
+		return nil
+	}
+	if len(found) == 0 {
+		problem(w, code, "no such tool", "GET /v1/tools lists them")
+		return nil
+	}
+	return found[0]
+}
+
 type upload struct {
 	Key    string `json:"key"`
 	URL    string `json:"url"`
@@ -163,8 +219,8 @@ func (s *Server) createUploads(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "unreadable body", err.Error())
 		return
 	}
-	if req.Count < 1 || req.Count > jobs.MaxInputs {
-		problem(w, http.StatusUnprocessableEntity, "invalid count", fmt.Sprintf("count is 1 to %d", jobs.MaxInputs))
+	if req.Count < 1 || req.Count > tool.MaxInputs {
+		problem(w, http.StatusUnprocessableEntity, "invalid count", fmt.Sprintf("count is 1 to %d", tool.MaxInputs))
 		return
 	}
 	prefix := uploadPrefix(owner(r))
@@ -199,11 +255,21 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	who := owner(r)
-	if err := spec.Validate(uploadPrefix(who)); err != nil {
+	t := s.tool(w, r, spec.Tool, http.StatusUnprocessableEntity)
+	if t == nil {
+		return
+	}
+	params, err := t.CheckParams(spec.Params)
+	if err := errors.Join(err, t.CheckInputs(len(spec.Inputs)), spec.CheckOwner(uploadPrefix(who))); err != nil {
 		problem(w, http.StatusUnprocessableEntity, "invalid job", err.Error())
 		return
 	}
-	if err := s.checkInputs(r.Context(), spec.Inputs); err != nil {
+	spec.Params = params
+	most := s.MaxInputBytes
+	if t.Inputs.MaxBytes > 0 {
+		most = min(most, t.Inputs.MaxBytes)
+	}
+	if err := s.checkInputs(r.Context(), spec.Inputs, most); err != nil {
 		var bad *badInput
 		if errors.As(err, &bad) {
 			problem(w, http.StatusUnprocessableEntity, "invalid input", bad.msg)
@@ -227,7 +293,7 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 	code := http.StatusOK
 	if created {
 		code = http.StatusAccepted
-		obs.JobsCreated.WithLabelValues(job.Class).Inc()
+		obs.JobsCreated.WithLabelValues(job.Tool).Inc()
 	}
 	writeJSON(w, code, s.view(r.Context(), job))
 }
@@ -236,8 +302,8 @@ type badInput struct{ msg string }
 
 func (e *badInput) Error() string { return e.msg }
 
-// checkInputs makes sure every photo was uploaded and is not too large.
-func (s *Server) checkInputs(ctx context.Context, keys []string) error {
+// checkInputs makes sure every file was uploaded and is not too large.
+func (s *Server) checkInputs(ctx context.Context, keys []string, most int64) error {
 	errs := make([]error, len(keys))
 	var wg sync.WaitGroup
 	for i, key := range keys {
@@ -248,8 +314,8 @@ func (s *Server) checkInputs(ctx context.Context, keys []string) error {
 				errs[i] = &badInput{fmt.Sprintf("input %d (%s) was not uploaded", i, key)}
 			case err != nil:
 				errs[i] = err
-			case size > s.MaxInputBytes:
-				errs[i] = &badInput{fmt.Sprintf("input %d is %d bytes, over the limit of %d", i, size, s.MaxInputBytes)}
+			case size > most:
+				errs[i] = &badInput{fmt.Sprintf("input %d is %d bytes, over the limit of %d", i, size, most)}
 			}
 		})
 	}
@@ -280,14 +346,21 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 
 type jobView struct {
 	jobs.Job
-	ResultURL string `json:"result_url,omitempty"`
+	Outputs []outputView `json:"outputs,omitempty"`
+}
+
+type outputView struct {
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Bytes int64  `json:"bytes"`
+	URL   string `json:"url"`
 }
 
 func (s *Server) view(ctx context.Context, job jobs.Job) jobView {
 	v := jobView{Job: job}
-	if job.State == jobs.Succeeded && job.ResultKey != "" {
-		if u, err := s.Blob.PresignGet(ctx, job.ResultKey, s.ResultTTL); err == nil {
-			v.ResultURL = u.String()
+	for _, o := range job.Outputs {
+		if u, err := s.Blob.PresignGet(ctx, o.Key, s.ResultTTL); err == nil {
+			v.Outputs = append(v.Outputs, outputView{o.Name, o.Type, o.Bytes, u.String()})
 		}
 	}
 	return v

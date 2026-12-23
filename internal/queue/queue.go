@@ -1,5 +1,5 @@
 // Package queue is NATS JetStream: the stream jobs wait in, one consumer per
-// worker class, and a stream for jobs set aside as dead.
+// tool, and a stream for jobs set aside as dead.
 package queue
 
 import (
@@ -113,13 +113,13 @@ func (q *Queue) Publish(ctx context.Context, subject, msgID string, payload []by
 	return err
 }
 
-// Consumer returns the durable consumer of a worker class, creating it if
+// Consumer returns the durable consumer of a tool, creating it if
 // needed. MaxDeliver is unlimited: the database counts attempts, because a
 // worker killed mid-job never gets to report one.
-func (q *Queue) Consumer(ctx context.Context, class string) (jetstream.Consumer, error) {
+func (q *Queue) Consumer(ctx context.Context, tool string) (jetstream.Consumer, error) {
 	return q.js.CreateOrUpdateConsumer(ctx, JobsStream, jetstream.ConsumerConfig{
-		Durable:       "workers-" + class,
-		FilterSubject: "jobs." + class,
+		Durable:       "workers-" + tool,
+		FilterSubject: "jobs." + tool,
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		AckWait:       q.cfg.AckWait,
 		MaxDeliver:    -1,
@@ -127,10 +127,10 @@ func (q *Queue) Consumer(ctx context.Context, class string) (jetstream.Consumer,
 	})
 }
 
-// Pending is the number of messages of a class not yet acknowledged: the
+// Pending is the number of a tool's messages not yet acknowledged: the
 // queue length the autoscaler looks at.
-func (q *Queue) Pending(ctx context.Context, class string) (waiting, inFlight uint64, err error) {
-	c, err := q.js.Consumer(ctx, JobsStream, "workers-"+class)
+func (q *Queue) Pending(ctx context.Context, tool string) (waiting, inFlight uint64, err error) {
+	c, err := q.js.Consumer(ctx, JobsStream, "workers-"+tool)
 	if errors.Is(err, jetstream.ErrConsumerNotFound) {
 		return 0, 0, nil
 	}

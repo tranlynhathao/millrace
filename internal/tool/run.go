@@ -1,0 +1,357 @@
+package tool
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+// Request is one job as the program sees it. Files are local paths; the
+// program writes its outputs into the folder Out.
+type Request struct {
+	Params json.RawMessage `json:"params"`
+	Inputs []string        `json:"inputs"`
+	Out    string          `json:"out"`
+}
+
+// Error is a job that failed. A final one is the job's own fault and must not
+// be tried again; any other may succeed on another attempt or machine.
+type Error struct {
+	Final   bool
+	Kind    string // a word for programs, like no_panorama
+	Message string // for people; clients see it when the error is final
+}
+
+func (e *Error) Error() string { return e.Kind + ": " + e.Message }
+
+// Runner runs jobs one at a time, always in a child process: a crash, a hang
+// or a runaway allocation costs that process and not the worker.
+type Runner interface {
+	// Ready starts whatever must run before a job is taken, if it is not
+	// running already.
+	Ready(ctx context.Context) error
+	// Run does one job. Its result is a JSON object or nil, its error always
+	// an *Error.
+	Run(ctx context.Context, r Request) (json.RawMessage, error)
+	Close()
+}
+
+// Runner returns a runner for the tool.
+func (t *Tool) Runner() Runner {
+	if len(t.Run.Serve) > 0 {
+		return &server{tool: t}
+	}
+	return command{tool: t}
+}
+
+// maxReply is the longest answer a program may give.
+const maxReply = 1 << 20
+
+var placeholder = regexp.MustCompile(`\{([a-z][a-z0-9_]*)\}`)
+
+// passed are the only variables a program gets from the worker's environment.
+// The worker's own hold the keys to the database and the object store.
+var passed = []string{"PATH", "HOME", "LANG", "TMPDIR", "LD_LIBRARY_PATH", "CUDA_VISIBLE_DEVICES", "NVIDIA_VISIBLE_DEVICES"}
+
+func (t *Tool) process(ctx context.Context, argv []string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.Dir = t.dir
+	cmd.Env = []string{}
+	for _, name := range passed {
+		if v, ok := os.LookupEnv(name); ok {
+			cmd.Env = append(cmd.Env, name+"="+v)
+		}
+	}
+	for name, v := range t.Run.Env {
+		cmd.Env = append(cmd.Env, name+"="+v)
+	}
+	// Its own process group, so that whatever it started ends with it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second
+	return cmd
+}
+
+// command starts the program for every job.
+type command struct{ tool *Tool }
+
+func (command) Ready(context.Context) error { return nil }
+func (command) Close()                      {}
+
+func (c command) Run(ctx context.Context, r Request) (json.RawMessage, error) {
+	argv, err := expand(c.tool.Run.Command, r)
+	if err != nil {
+		return nil, &Error{Final: true, Kind: "invalid_params", Message: err.Error()}
+	}
+	limited, cancel := context.WithTimeout(ctx, time.Duration(c.tool.Run.Timeout))
+	defer cancel()
+	cmd := c.tool.process(limited, argv)
+	var stdout, stderr tail
+	stdout.keep, stderr.keep = maxReply, 500
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err = cmd.Run()
+	if stopped := interrupted(ctx, limited, c.tool); stopped != nil {
+		return nil, stopped
+	}
+	reply := object(stdout.Bytes())
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return reply, nil
+	case errors.As(err, &exit) && slices.Contains(c.tool.Run.FinalExitCodes, exit.ExitCode()):
+		said := struct{ Error, Message string }{"refused", "the tool refused the job"}
+		_ = json.Unmarshal(reply, &said) // what it did not say keeps its default
+		return nil, &Error{Final: true, Kind: said.Error, Message: said.Message}
+	case errors.As(err, &exit) && exit.ExitCode() == -1:
+		// Ended by a signal: out of memory, most likely.
+		return nil, &Error{Kind: "tool_killed", Message: exit.String() + ": " + stderr.String()}
+	default:
+		return nil, &Error{Kind: "tool_error", Message: fmt.Sprintf("%v: %s %s", err, reply, stderr.String())}
+	}
+}
+
+// expand puts a job's values into a command. No shell reads the result, so a
+// value can only do harm as an option, and none may look like one.
+func expand(argv []string, r Request) ([]string, error) {
+	var values map[string]any
+	if err := json.Unmarshal(r.Params, &values); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, arg := range argv {
+		if arg == "{inputs}" {
+			out = append(out, r.Inputs...)
+			continue
+		}
+		filled := placeholder.ReplaceAllStringFunc(arg, func(name string) string {
+			name = name[1 : len(name)-1]
+			if name == "out" {
+				return r.Out
+			}
+			if s, ok := values[name].(string); ok {
+				return s
+			}
+			b, _ := json.Marshal(values[name]) // came from JSON
+			return string(b)
+		})
+		if m := placeholder.FindStringSubmatch(arg); m != nil && strings.HasPrefix(arg, m[0]) && strings.HasPrefix(filled, "-") {
+			if _, text := values[m[1]].(string); text {
+				return nil, fmt.Errorf("%s must not start with a dash", m[1])
+			}
+		}
+		out = append(out, filled)
+	}
+	return out, nil
+}
+
+// server keeps the program running and gives it one job after another, as
+// lines of JSON: first the program says {"ready": true}, then it answers each
+// Request on its input with {"result": {...}} or
+// {"error": {"kind": "...", "message": "...", "final": true}}.
+type server struct {
+	tool   *Tool
+	cancel context.CancelFunc // nil when nothing runs
+	in     io.Writer
+	lines  chan []byte // closed when the program ends
+	ended  chan struct{}
+	stderr *tail
+}
+
+type reply struct {
+	Ready  bool            `json:"ready"`
+	Result json.RawMessage `json:"result"`
+	Error  *struct {
+		Kind    string `json:"kind"`
+		Message string `json:"message"`
+		Final   bool   `json:"final"`
+	} `json:"error"`
+}
+
+func (s *server) Ready(ctx context.Context) error {
+	if s.cancel != nil {
+		select {
+		case <-s.ended:
+			s.Close()
+		default:
+			return nil
+		}
+	}
+	life, cancel := context.WithCancel(context.Background()) // it outlives the call
+	cmd := s.tool.process(life, s.tool.Run.Serve)
+	s.stderr = &tail{keep: 500}
+	cmd.Stderr = s.stderr
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		cancel()
+		return err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		cancel()
+		return err
+	}
+	s.cancel, s.in, s.lines, s.ended = cancel, in, make(chan []byte), make(chan struct{})
+	go func(lines chan<- []byte, ended chan<- struct{}) {
+		defer close(ended)
+		scan := bufio.NewScanner(out)
+		scan.Buffer(nil, maxReply)
+		for scan.Scan() {
+			select {
+			case lines <- bytes.Clone(scan.Bytes()):
+			case <-life.Done():
+			}
+		}
+		close(lines)
+		cancel() // a line too long to read ends the program too
+		_ = cmd.Wait()
+	}(s.lines, s.ended)
+
+	limited, stop := context.WithTimeout(ctx, time.Duration(s.tool.Run.StartTimeout))
+	defer stop()
+	first, err := s.answer(limited)
+	if err != nil || !first.Ready {
+		s.Close()
+		return fmt.Errorf("%s did not get ready: %w", s.tool.Name, errors.Join(err, limited.Err(), errors.New(s.stderr.String())))
+	}
+	return nil
+}
+
+// answer waits for the program's next line. When ctx ends first, the program
+// is ended too: what it would say later is about a job nobody waits for.
+func (s *server) answer(ctx context.Context) (reply, error) {
+	select {
+	case line, ok := <-s.lines:
+		if !ok {
+			return reply{}, errors.New("the program ended")
+		}
+		var r reply
+		if err := json.Unmarshal(line, &r); err != nil {
+			return r, fmt.Errorf("the program said %.100q, which is not an answer", line)
+		}
+		return r, nil
+	case <-ctx.Done():
+		return reply{}, ctx.Err()
+	}
+}
+
+func (s *server) Run(ctx context.Context, r Request) (json.RawMessage, error) {
+	if err := s.Ready(ctx); err != nil {
+		return nil, &Error{Kind: "tool_error", Message: err.Error()}
+	}
+	limited, cancel := context.WithTimeout(ctx, time.Duration(s.tool.Run.Timeout))
+	defer cancel()
+	line, _ := json.Marshal(r) // strings and checked JSON
+	written := make(chan error, 1)
+	go func() { // a program that does not read must not hold the worker
+		_, err := s.in.Write(append(line, '\n'))
+		written <- err
+	}()
+	got, err := s.answer(limited)
+	if err == nil && got.Result == nil && got.Error == nil {
+		err = errors.New("the answer has neither a result nor an error")
+	}
+	if err != nil {
+		s.Close()
+		<-written
+		if stopped := interrupted(ctx, limited, s.tool); stopped != nil {
+			return nil, stopped
+		}
+		return nil, &Error{Kind: "tool_error", Message: err.Error() + ": " + s.stderr.String()}
+	}
+	if got.Error != nil {
+		return nil, &Error{Final: got.Error.Final, Kind: got.Error.Kind, Message: got.Error.Message}
+	}
+	return object(got.Result), nil
+}
+
+func (s *server) Close() {
+	if s.cancel == nil {
+		return
+	}
+	s.cancel()
+	<-s.ended
+	s.cancel = nil
+}
+
+// interrupted tells a job that ran out of time from one the worker stopped.
+func interrupted(outer, limited context.Context, t *Tool) error {
+	switch {
+	case outer.Err() != nil:
+		return &Error{Kind: "canceled", Message: "the worker stopped the job"}
+	case limited.Err() != nil:
+		return &Error{Kind: "timeout", Message: fmt.Sprintf("ran longer than %s", time.Duration(t.Run.Timeout))}
+	}
+	return nil
+}
+
+// object returns b if it is a JSON object: some programs print other things.
+func object(b []byte) json.RawMessage {
+	b = bytes.TrimSpace(b)
+	if len(b) == 0 || b[0] != '{' || !json.Valid(b) {
+		return nil
+	}
+	return b
+}
+
+// tail keeps the last bytes written to it.
+type tail struct {
+	mu   sync.Mutex
+	keep int
+	b    []byte
+}
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.b = append(t.b, p...)
+	if extra := len(t.b) - t.keep; extra > 0 {
+		t.b = append(t.b[:0], t.b[extra:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tail) Bytes() []byte {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return bytes.Clone(t.b)
+}
+
+func (t *tail) String() string { return string(bytes.TrimSpace(t.Bytes())) }
+
+// Kind looks at the first bytes of a file and returns the ending its name
+// should have, or an error when the tool does not read such files.
+func (t *Tool) Kind(path string) (ending string, err error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	head := make([]byte, 512)
+	n, err := io.ReadFull(f, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return "", err
+	}
+	kind, _, _ := strings.Cut(http.DetectContentType(head[:n]), ";")
+	if len(t.Inputs.Types) > 0 && !slices.Contains(t.Inputs.Types, kind) {
+		return "", &Error{Final: true, Kind: "wrong_type",
+			Message: fmt.Sprintf("is %s; %s reads %s", kind, t.Name, strings.Join(t.Inputs.Types, ", "))}
+	}
+	return extensions[kind], nil
+}

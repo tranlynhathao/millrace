@@ -12,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/google/jsonschema-go/jsonschema"
 )
 
 // Client talks to one server with one API key.
@@ -24,13 +26,14 @@ type Client struct {
 // Job is a job as the API reports it.
 type Job struct {
 	ID          string          `json:"id"`
+	Tool        string          `json:"tool"`
+	Revision    int             `json:"tool_revision"` // of the tool that ran it
 	State       string          `json:"state"`
-	Class       string          `json:"class"`
 	Attempts    int             `json:"attempts"`
 	MaxAttempts int             `json:"max_attempts"`
 	Worker      string          `json:"worker"`
 	Result      json.RawMessage `json:"result"`
-	ResultURL   string          `json:"result_url"`
+	Outputs     []Output        `json:"outputs"`
 	ErrorKind   string          `json:"error_kind"`
 	Error       string          `json:"error"`
 	CreatedAt   time.Time       `json:"created_at"`
@@ -38,14 +41,43 @@ type Job struct {
 	FinishedAt  *time.Time      `json:"finished_at"`
 }
 
+// Output is a file a job made. Its URL works for a limited time; get the job
+// again for a new one.
+type Output struct {
+	Name  string `json:"name"`
+	Type  string `json:"type"`
+	Bytes int64  `json:"bytes"`
+	URL   string `json:"url"`
+}
+
+// Tool is something the server can do.
+type Tool struct {
+	Name        string `json:"name"`
+	Revision    int    `json:"revision"`
+	Description string `json:"description"`
+	Inputs      struct {
+		Description string   `json:"description"`
+		Min         int      `json:"min"`
+		Max         int      `json:"max"`
+		MaxBytes    int64    `json:"max_bytes"`
+		Types       []string `json:"types"`
+	} `json:"inputs"`
+	Params  *jsonschema.Schema `json:"params"` // of an object with the parameters
+	Outputs []struct {
+		Name        string `json:"name"`
+		Type        string `json:"type"`
+		Description string `json:"description"`
+	} `json:"outputs"`
+}
+
 // Done reports whether the job reached a final state.
 func (j Job) Done() bool { return j.State == "succeeded" || j.State == "failed" || j.State == "dead" }
 
 // Request is a job to submit.
 type Request struct {
-	Inputs  []string `json:"inputs"` // keys returned by Upload
-	Version int      `json:"version"`
-	Mode    string   `json:"mode,omitempty"`
+	Tool   string         `json:"tool"`
+	Params map[string]any `json:"params,omitempty"`
+	Inputs []string       `json:"inputs"` // keys returned by Upload
 }
 
 // Error is a problem the API reported.
@@ -96,8 +128,31 @@ func (c *Client) call(ctx context.Context, method, path string, header http.Head
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
+// Tools lists what the server can do.
+func (c *Client) Tools(ctx context.Context) ([]Tool, error) {
+	var resp struct{ Tools []Tool }
+	return resp.Tools, c.call(ctx, http.MethodGet, "/v1/tools", nil, nil, &resp)
+}
+
 // Upload sends files straight to the object store and returns their keys.
 func (c *Client) Upload(ctx context.Context, paths ...string) ([]string, error) {
+	files := make([]*os.File, len(paths))
+	for i, path := range paths {
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, err
+		}
+		defer f.Close()
+		files[i] = f
+	}
+	return c.UploadFiles(ctx, files...)
+}
+
+// UploadFiles is Upload for files that are already open.
+func (c *Client) UploadFiles(ctx context.Context, files ...*os.File) ([]string, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
 	var resp struct {
 		Uploads []struct {
 			Key    string `json:"key"`
@@ -105,33 +160,28 @@ func (c *Client) Upload(ctx context.Context, paths ...string) ([]string, error) 
 			Method string `json:"method"`
 		} `json:"uploads"`
 	}
-	if err := c.call(ctx, http.MethodPost, "/v1/uploads", nil, map[string]int{"count": len(paths)}, &resp); err != nil {
+	if err := c.call(ctx, http.MethodPost, "/v1/uploads", nil, map[string]int{"count": len(files)}, &resp); err != nil {
 		return nil, err
 	}
-	if len(resp.Uploads) != len(paths) {
-		return nil, fmt.Errorf("asked for %d uploads, got %d", len(paths), len(resp.Uploads))
+	if len(resp.Uploads) != len(files) {
+		return nil, fmt.Errorf("asked for %d uploads, got %d", len(files), len(resp.Uploads))
 	}
-	keys := make([]string, len(paths))
-	for i, path := range paths {
-		if err := c.put(ctx, resp.Uploads[i].Method, resp.Uploads[i].URL, path); err != nil {
-			return nil, fmt.Errorf("upload %s: %w", path, err)
+	keys := make([]string, len(files))
+	for i, f := range files {
+		if err := c.put(ctx, resp.Uploads[i].Method, resp.Uploads[i].URL, f); err != nil {
+			return nil, fmt.Errorf("upload %s: %w", f.Name(), err)
 		}
 		keys[i] = resp.Uploads[i].Key
 	}
 	return keys, nil
 }
 
-func (c *Client) put(ctx context.Context, method, url, path string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
+func (c *Client) put(ctx context.Context, method, url string, f *os.File) error {
 	info, err := f.Stat()
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, url, f)
+	req, err := http.NewRequestWithContext(ctx, method, url, io.NopCloser(f)) // the caller closes f
 	if err != nil {
 		return err
 	}
@@ -184,12 +234,9 @@ func (c *Client) Wait(ctx context.Context, id string, every time.Duration) (Job,
 	}
 }
 
-// Download writes a finished job's panorama to w.
-func (c *Client) Download(ctx context.Context, job Job, w io.Writer) error {
-	if job.ResultURL == "" {
-		return fmt.Errorf("job %s has no result (%s)", job.ID, job.State)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, job.ResultURL, nil)
+// Download writes one of a finished job's files to w.
+func (c *Client) Download(ctx context.Context, o Output, w io.Writer) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.URL, nil)
 	if err != nil {
 		return err
 	}

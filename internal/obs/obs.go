@@ -48,8 +48,8 @@ var (
 		Buckets: []float64{0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5},
 	}, []string{"route"})
 	JobsCreated = factory.NewCounterVec(prometheus.CounterOpts{
-		Name: "millrace_jobs_created_total", Help: "Jobs accepted, by worker class.",
-	}, []string{"class"})
+		Name: "millrace_jobs_created_total", Help: "Jobs accepted, by tool.",
+	}, []string{"tool"})
 	RateLimited = factory.NewCounter(prometheus.CounterOpts{
 		Name: "millrace_rate_limited_total", Help: "Requests refused by the per-key rate limit.",
 	})
@@ -75,21 +75,21 @@ var (
 var (
 	JobsFinished = factory.NewCounterVec(prometheus.CounterOpts{
 		Name: "millrace_jobs_finished_total",
-		Help: "Attempts that ended, by class and outcome (succeeded, failed, retried, dead, released, lost).",
-	}, []string{"class", "outcome"})
+		Help: "Attempts that ended, by tool and outcome (succeeded, failed, retried, dead, released, lost).",
+	}, []string{"tool", "outcome"})
 	JobStage = factory.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "millrace_job_stage_seconds", Help: "Time per stage of a job attempt.", Buckets: stageBuckets,
-	}, []string{"class", "stage"})
+	}, []string{"tool", "stage"})
 	JobLatency = factory.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "millrace_job_latency_seconds", Help: "From job creation to success, as the client waits.",
 		Buckets: stageBuckets,
-	}, []string{"class"})
+	}, []string{"tool"})
 	WorkerBusy = factory.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "millrace_worker_busy", Help: "Job slots in use.",
-	}, []string{"class"})
+	}, []string{"tool"})
 	WorkerSlots = factory.NewGaugeVec(prometheus.GaugeOpts{
 		Name: "millrace_worker_slots", Help: "Job slots this worker has.",
-	}, []string{"class"})
+	}, []string{"tool"})
 )
 
 // ServeMetrics serves /metrics on addr until ctx ends.
