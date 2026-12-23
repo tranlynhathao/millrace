@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Millrace: a job service taken through failures</title>
+    <meta name="description" content="Recorded runs of a panorama stitching service: a worker is killed, the queue stops, a burst of jobs arrives. Follow every job from the request to its panorama.">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 3h5v5h4v5h5' fill='none' stroke='%230b7285' stroke-width='3'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="app.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>Millrace</h1>
+      <p>
+        A service that stitches photos into panoramas, recorded while parts of it were made to fail.
+        <a href="https://github.com/tranlynhathao/millrace">Source on GitHub</a>
+      </p>
+    </header>
+
+    <main>
+      <nav class="runs" aria-label="Recordings">
+        <button type="button" data-run="worker">A worker is killed</button>
+        <button type="button" data-run="queue">The queue stops</button>
+        <button type="button" data-run="burst">A burst of jobs arrives</button>
+      </nav>
+
+      <section class="race" aria-labelledby="claim">
+        <h2 id="claim">Loading the recording</h2>
+        <p id="how"></p>
+        <div id="chart"></div>
+        <div class="controls">
+          <button type="button" id="play" aria-label="Play">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M7 4v16l13-8z" /><path class="stop" d="M7 5v14M17 5v14" /></svg>
+          </button>
+          <input type="range" id="time" min="0" step="10" value="0" aria-label="Time in the recording">
+          <output id="clock" for="time"></output>
+          <label>Speed <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option></select></label>
+        </div>
+        <ul class="key">
+          <li class="database">waiting in the database</li>
+          <li class="queue">waiting in the queue</li>
+          <li class="work">being stitched</li>
+          <li class="dead">held by a dead worker</li>
+        </ul>
+      </section>
+
+      <section class="job" aria-labelledby="which">
+        <div class="story">
+          <div class="pick">
+            <h2 id="which">One job</h2>
+            <button type="button" id="before" aria-label="Previous job"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
+            <button type="button" id="after" aria-label="Next job"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
+          </div>
+          <ol id="events"></ol>
+        </div>
+        <figure>
+          <img id="panorama" alt="">
+          <figcaption><span id="photos"></span><span id="caption"></span></figcaption>
+        </figure>
+      </section>
+    </main>
+
+    <footer>
+      <p id="source"></p>
+      <p>
+        Photos from Wikimedia Commons:
+        <a href="https://commons.wikimedia.org/wiki/File:St._Naum_Beach_1.JPG">St. Naum</a> by Rašo and
+        <a href="https://commons.wikimedia.org/wiki/File:Manchester_Liverpool_Road_railway_station_02.JPG">Liverpool Road station</a> by Vera de Kok,
+        <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>;
+        <a href="https://commons.wikimedia.org/wiki/File:Autumn_in_Quebec_City_(view_from_Levis,_panorama_set-DSC_0453).png">Québec</a> by Wilfredor, CC BY-SA 3.0 and CC0.
+        Scaled down and stitched here; the panoramas are under the licence of their photos.
+      </p>
+    </footer>
+  </body>
+</html>
