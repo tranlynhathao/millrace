@@ -72,7 +72,7 @@ services:
       <<: *deps
       SLOTS: 1
     deploy:
-      replicas: 2
+      replicas: ${WORKERS:-2}
     stop_grace_period: 30s
     depends_on: *healthy
     restart: unless-stopped

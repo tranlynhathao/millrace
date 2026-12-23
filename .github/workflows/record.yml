@@ -1,0 +1,38 @@
+# Records the runs the demo page replays, on a clean machine. Download the artifact into demo/runs.
+name: Record
+
+on: workflow_dispatch
+
+permissions: { contents: read }
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: make up
+        env: { LEASE: 10s, WORKERS: "3" }
+      # A recording that does not show its failure clearly is refused, and made again.
+      - run: |
+          for scenario in worker queue; do
+            for try in 1 2 3 4; do go run ./demo/record -out runs $scenario && break; test $try != 4; done
+          done
+      - uses: actions/upload-artifact@v6
+        with: { name: compose, path: runs }
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: make kind
+      - run: go run ./demo/record -out runs burst
+      - uses: actions/upload-artifact@v6
+        with: { name: kubernetes, path: runs/burst.json }
