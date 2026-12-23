@@ -9,6 +9,8 @@ config:
   natsReplicas: 1
   # A worker that has not renewed its claim for this long has lost the job.
   lease: 30s
+  # An OpenTelemetry collector that takes traces over HTTP, for example http://jaeger:4318.
+  tracesTo: ""
   s3:
     endpoint: s3:8333
     # The address clients reach the store at, when it differs from `endpoint`.
@@ -17,8 +19,10 @@ config:
     bucket: millrace
     secure: false
 
+# No images are published. Build them with `docker build --target api` and `--target worker`, push them to
+# a registry your cluster can read, and name them here. The tag defaults to the chart's appVersion.
 api:
-  image: { repository: ghcr.io/tranlynhathao/millrace-api, tag: "", pullPolicy: IfNotPresent }
+  image: { repository: "", tag: "", pullPolicy: IfNotPresent }
   replicas: 2
   resources:
     requests: { cpu: 50m, memory: 64Mi }
@@ -28,7 +32,7 @@ api:
 # One Deployment per class. A class is a queue: `cpu` runs the reference version, `gpu` the CUDA ones.
 workers:
   cpu:
-    image: { repository: ghcr.io/tranlynhathao/millrace-worker, tag: "", pullPolicy: IfNotPresent }
+    image: { repository: "", tag: "", pullPolicy: IfNotPresent }
     slots: 1
     resources:
       requests: { cpu: "1", memory: 512Mi }
