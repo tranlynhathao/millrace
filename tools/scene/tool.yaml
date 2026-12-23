@@ -1,0 +1,22 @@
+name: scene
+revision: 1
+description: Rebuilds a place in 3D from one photo or several, as coloured points, and tells where each camera stood.
+inputs:
+  description: Photos of the same place. More of them, taken from different spots, show more of it.
+  min: 1
+  max: 8
+  types: [image/jpeg, image/png, image/webp]
+params:
+  points:
+    type: integer
+    minimum: 1000
+    maximum: 1000000
+    default: 200000
+    description: The most points to keep.
+outputs:
+  - name: scene.glb
+    type: model/gltf-binary
+    description: The points, for any viewer of glTF files.
+run:
+  serve: [python, main.py]
+  timeout: 3m
