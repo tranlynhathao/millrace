@@ -1,0 +1,72 @@
+# promtool test rules deploy/monitoring/rules_test.yaml
+rule_files: [rules.yaml]
+evaluation_interval: 1m
+tests:
+  - name: an outage pages, health checks are left out
+    interval: 1m
+    input_series:
+      - series: seam_http_requests_total{route="POST /v1/jobs",code="202"}
+        values: 0+90x60
+      - series: seam_http_requests_total{route="POST /v1/jobs",code="500"}
+        values: 0+10x60
+      - series: seam_http_requests_total{route="GET /readyz",code="200"}
+        values: 0+6000x60
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: ApiErrorBudgetBurn
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: 10% of API requests fail
+              action: Check /readyz for the dependency that is down, then the api logs.
+
+  - name: a few errors do not page
+    interval: 1m
+    input_series:
+      - series: seam_http_requests_total{route="POST /v1/jobs",code="202"}
+        values: 0+990x60
+      - series: seam_http_requests_total{route="POST /v1/jobs",code="500"}
+        values: 0+10x60
+    alert_rule_test:
+      - { eval_time: 30m, alertname: ApiErrorBudgetBurn, exp_alerts: [] }
+
+  - name: an old burst that has stopped does not page
+    interval: 1m
+    input_series:
+      - series: seam_http_requests_total{route="POST /v1/jobs",code="202"}
+        values: 0+100x60
+      - series: seam_http_requests_total{route="POST /v1/jobs",code="500"}
+        values: 0+100x15 1500x45
+    alert_rule_test:
+      - { eval_time: 40m, alertname: ApiErrorBudgetBurn, exp_alerts: [] }
+
+  - name: slow jobs page
+    interval: 1m
+    input_series:
+      - series: seam_job_latency_seconds_bucket{class="cpu",le="30.0"}
+        values: 0+5x60
+      - series: seam_job_latency_seconds_count{class="cpu"}
+        values: 0+10x60
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: JobLatencyBudgetBurn
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: 50% of jobs take longer than 30 s
+              action: Compare busy slots with all slots. Full means more workers; free means a slow stage.
+
+  - name: a stuck outbox pages, a short delay does not
+    interval: 1m
+    input_series:
+      - series: seam_outbox_oldest_seconds
+        values: 0 5 0 60 120 180
+    alert_rule_test:
+      - { eval_time: 2m, alertname: OutboxStuck, exp_alerts: [] }
+      - eval_time: 5m
+        alertname: OutboxStuck
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: Accepted jobs have not reached the queue for 3m 0s
+              action: Check NATS and seam_outbox_publish_errors_total. No job is lost; they are sent when it is back.
