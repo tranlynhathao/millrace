@@ -36,6 +36,8 @@ type Tool struct {
 	Params  map[string]*jsonschema.Schema `json:"params,omitempty"`
 	Outputs []Output                      `json:"outputs,omitempty"`
 	Run     Run                           `json:"run"`
+	// Projects, when given, are the only projects that see and use the tool.
+	Projects []string `json:"projects,omitempty"`
 
 	dir    string // where the manifest is; the program starts there
 	params *jsonschema.Resolved
@@ -151,6 +153,11 @@ func (t *Tool) check() error {
 		return errors.New("run needs either command or serve")
 	case t.Run.Timeout < 0 || t.Run.StartTimeout < 0:
 		return errors.New("run: a timeout is negative")
+	}
+	for _, p := range t.Projects {
+		if !toolName.MatchString(p) {
+			return fmt.Errorf("projects: %q cannot be the name of a project", p)
+		}
 	}
 	for _, kind := range t.Inputs.Types {
 		if extensions[kind] == "" {

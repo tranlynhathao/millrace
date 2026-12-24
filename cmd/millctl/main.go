@@ -30,8 +30,13 @@ const usage = `usage: millctl tools
        millctl run <tool> [-<parameter> value ...] [-to folder] file ...
        millctl run <tool> -h      show a tool's parameters
        millctl mcp [-root folder] serve the tools to an AI agent on standard input and output
+       millctl project list | create <name> | limits <name> [-rate n] [-running n] [-daily n]
+       millctl key list | create <name> [-scopes submit,read,admin] [-expires 720h] | revoke <id>
+       millctl audit [-n 50]      the project's audit log
 
 MILLRACE_SERVER is the server's address, http://localhost:58080 when unset. MILLRACE_KEY is your API key.
+Keys are managed with a key that has the scope admin. Projects, and the first key of each, are
+managed with the server's OPERATOR_KEY in MILLRACE_KEY.
 `
 
 func main() {
@@ -63,6 +68,12 @@ func run(ctx context.Context, args []string) error {
 		return runTool(ctx, c, args[1:])
 	case "mcp":
 		return serveMCP(ctx, c, args[1:])
+	case "project":
+		return project(ctx, c, args[1:])
+	case "key":
+		return key(ctx, c, args[1:])
+	case "audit":
+		return auditLog(ctx, c, args[1:])
 	}
 	fmt.Fprint(os.Stderr, usage)
 	return fmt.Errorf("no command %q", args[0])

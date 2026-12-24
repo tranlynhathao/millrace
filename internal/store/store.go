@@ -1,11 +1,10 @@
-// Package store is the Postgres side of the service: API keys, jobs and the
-// outbox. Every state change of a job is one conditional UPDATE, so two
+// Package store is the Postgres side of the service: projects and their keys,
+// jobs, the outbox and the audit log. Every state change of a job is one conditional UPDATE, so two
 // workers that both believe they own a job cannot both win.
 package store
 
 import (
 	"context"
-	"crypto/sha256"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -18,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/tranlynhathao/millrace/internal/access"
 	"github.com/tranlynhathao/millrace/internal/jobs"
 	"github.com/tranlynhathao/millrace/internal/tool"
 )
@@ -118,32 +118,6 @@ func (s *Store) migrate(ctx context.Context) error {
 	return nil
 }
 
-// HashKey is how API keys are stored and looked up.
-func HashKey(key string) []byte {
-	sum := sha256.Sum256([]byte(key))
-	return sum[:]
-}
-
-// EnsureKey registers a key if it is not registered yet, and returns its id.
-func (s *Store) EnsureKey(ctx context.Context, name, key string) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := s.pool.QueryRow(ctx, `
-		INSERT INTO api_keys (id, name, key_hash) VALUES ($1, $2, $3)
-		ON CONFLICT (key_hash) DO UPDATE SET name = api_keys.name
-		RETURNING id`, uuid.New(), name, HashKey(key)).Scan(&id)
-	return id, err
-}
-
-// Authenticate returns the id of an enabled key.
-func (s *Store) Authenticate(ctx context.Context, key string) (uuid.UUID, error) {
-	var id uuid.UUID
-	err := s.pool.QueryRow(ctx, "SELECT id FROM api_keys WHERE key_hash = $1 AND disabled_at IS NULL", HashKey(key)).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, ErrNotFound
-	}
-	return id, err
-}
-
 // ErrRevisionChanged means a manifest changed without a new revision.
 var ErrRevisionChanged = errors.New("this revision was registered with a different manifest: raise the revision")
 
@@ -164,10 +138,14 @@ func (s *Store) RegisterTool(ctx context.Context, t *tool.Tool) error {
 	return err
 }
 
-// Tools returns the newest revision of every tool, or of the one named.
-func (s *Store) Tools(ctx context.Context, name string) ([]*tool.Tool, error) {
+// Tools returns the newest revision of every tool the project may use, or of
+// the one named.
+func (s *Store) Tools(ctx context.Context, project, name string) ([]*tool.Tool, error) {
+	// The newest revision says who may use a tool, so it is picked first.
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT ON (name) manifest FROM tools WHERE $1 IN ('', name) ORDER BY name, revision DESC`, name)
+		SELECT manifest FROM (SELECT DISTINCT ON (name) manifest FROM tools WHERE $1 IN ('', name)
+			ORDER BY name, revision DESC) newest
+		WHERE NOT manifest ? 'projects' OR manifest -> 'projects' ? $2`, name, project)
 	if err != nil {
 		return nil, err
 	}
@@ -180,10 +158,16 @@ func (s *Store) Tools(ctx context.Context, name string) ([]*tool.Tool, error) {
 	})
 }
 
+// Limit errors of CreateJob.
+var (
+	ErrProjectLimit = errors.New("the project's jobs for the day are used up")
+	ErrKeyLimit     = errors.New("this key's jobs for the day are used up")
+)
+
 // CreateJob stores a job and its queue message in one transaction. With an
-// idempotency key that was used before for the same request, it returns the
-// existing job and created=false.
-func (s *Store) CreateJob(ctx context.Context, owner uuid.UUID, idemKey string, spec jobs.Spec, maxAttempts int,
+// idempotency key that the API key used before for the same request, it
+// returns the existing job and created=false.
+func (s *Store) CreateJob(ctx context.Context, who access.Principal, idemKey string, spec jobs.Spec, maxAttempts int,
 	headers map[string]string) (job jobs.Job, created bool, err error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -195,12 +179,13 @@ func (s *Store) CreateJob(ctx context.Context, owner uuid.UUID, idemKey string, 
 	if idemKey != "" {
 		key = &idemKey
 	}
+	project, owner := who.Project.ID, who.Key.ID
 	id := uuid.New()
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO jobs (id, owner, idempotency_key, request_hash, tool, params, inputs, max_attempts)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO jobs (id, owner, project_id, idempotency_key, request_hash, tool, params, inputs, max_attempts)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (owner, idempotency_key) DO NOTHING`,
-		id, owner, key, spec.Hash(), spec.Tool, spec.Params, spec.Inputs, maxAttempts)
+		id, owner, project, key, spec.Hash(), spec.Tool, spec.Params, spec.Inputs, maxAttempts)
 	if err != nil {
 		return job, false, err
 	}
@@ -214,7 +199,10 @@ func (s *Store) CreateJob(ctx context.Context, owner uuid.UUID, idemKey string, 
 		if string(hash) != string(spec.Hash()) {
 			return job, false, ErrIdempotencyMismatch
 		}
-		job, err = s.getJob(ctx, tx, owner, id)
+		job, err = s.getJob(ctx, tx, project, id)
+		return job, false, err
+	}
+	if err := withinDay(ctx, tx, who); err != nil {
 		return job, false, err
 	}
 
@@ -227,18 +215,50 @@ func (s *Store) CreateJob(ctx context.Context, owner uuid.UUID, idemKey string, 
 	if _, err := tx.Exec(ctx, "SELECT pg_notify('outbox', '')"); err != nil {
 		return job, false, err
 	}
-	job, err = s.getJob(ctx, tx, owner, id)
+	if err := audit(ctx, tx, project, Actor(who.Key), "job.submit", id.String(), map[string]any{"tool": spec.Tool}); err != nil {
+		return job, false, err
+	}
+	job, err = s.getJob(ctx, tx, project, id)
 	if err != nil {
 		return job, false, err
 	}
 	return job, true, tx.Commit(ctx)
 }
 
+// withinDay refuses the job just inserted when it is one too many. It reads
+// the limits again under a lock on the project's row, so that requests which
+// arrive together are counted one after the other.
+func withinDay(ctx context.Context, tx pgx.Tx, who access.Principal) error {
+	var most int
+	if err := tx.QueryRow(ctx, "SELECT jobs_per_day FROM projects WHERE id = $1", who.Project.ID).Scan(&most); err != nil {
+		return err
+	}
+	if most == 0 && who.Key.Limits.JobsPerDay == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE", who.Project.ID); err != nil {
+		return err
+	}
+	var ofProject, ofKey int
+	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE owner = $2) FROM jobs
+		WHERE project_id = $1 AND created_at > now() - interval '24 hours'`, who.Project.ID, who.Key.ID).
+		Scan(&ofProject, &ofKey); err != nil {
+		return err
+	}
+	switch {
+	case most > 0 && ofProject > most:
+		return ErrProjectLimit
+	case who.Key.Limits.JobsPerDay > 0 && ofKey > who.Key.Limits.JobsPerDay:
+		return ErrKeyLimit
+	}
+	return nil
+}
+
 type querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
-const jobColumns = `id, owner, tool, coalesce(tool_revision, 0), params, inputs, state, attempts, max_attempts, epoch,
+const jobColumns = `id, owner, project_id, tool, coalesce(tool_revision, 0), params, inputs, state, attempts, max_attempts, epoch,
 	coalesce(worker, ''), result, coalesce(outputs, '[]'), coalesce(error_kind, ''), coalesce(error, ''), created_at, started_at, finished_at,
 	coalesce(greatest(0, extract(epoch FROM lease_until - now())), 0)::float8`
 
@@ -247,7 +267,7 @@ func scanJob(row pgx.Row) (jobs.Job, error) {
 	var state string
 	var params, result, outputs []byte
 	var leaseLeft float64
-	err := row.Scan(&j.ID, &j.Owner, &j.Tool, &j.Revision, &params, &j.Inputs, &state, &j.Attempts, &j.MaxAttempts,
+	err := row.Scan(&j.ID, &j.Owner, &j.Project, &j.Tool, &j.Revision, &params, &j.Inputs, &state, &j.Attempts, &j.MaxAttempts,
 		&j.Epoch, &j.Worker, &result, &outputs, &j.ErrorKind, &j.Error, &j.CreatedAt, &j.StartedAt, &j.FinishedAt,
 		&leaseLeft)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -261,13 +281,25 @@ func scanJob(row pgx.Row) (jobs.Job, error) {
 	return j, json.Unmarshal(outputs, &j.Outputs)
 }
 
-func (s *Store) getJob(ctx context.Context, q querier, owner, id uuid.UUID) (jobs.Job, error) {
-	return scanJob(q.QueryRow(ctx, "SELECT "+jobColumns+" FROM jobs WHERE id = $1 AND owner = $2", id, owner))
+func (s *Store) getJob(ctx context.Context, q querier, project, id uuid.UUID) (jobs.Job, error) {
+	return scanJob(q.QueryRow(ctx, "SELECT "+jobColumns+" FROM jobs WHERE id = $1 AND project_id = $2", id, project))
 }
 
-// GetJob returns one of the owner's jobs.
-func (s *Store) GetJob(ctx context.Context, owner, id uuid.UUID) (jobs.Job, error) {
-	return s.getJob(ctx, s.pool, owner, id)
+// GetJob returns one of the project's jobs.
+func (s *Store) GetJob(ctx context.Context, project, id uuid.UUID) (jobs.Job, error) {
+	return s.getJob(ctx, s.pool, project, id)
+}
+
+// ListJobs returns a project's jobs, newest first, those in the given state
+// and of the given tool when they are named.
+func (s *Store) ListJobs(ctx context.Context, project uuid.UUID, state, toolName string, limit int) ([]jobs.Job, error) {
+	rows, err := s.pool.Query(ctx, "SELECT "+jobColumns+` FROM jobs WHERE project_id = $1
+		AND ($2 = '' OR state::text = $2) AND ($3 = '' OR tool = $3) ORDER BY created_at DESC, id LIMIT $4`,
+		project, state, toolName, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (jobs.Job, error) { return scanJob(row) })
 }
 
 // Job returns any job, for workers.
@@ -276,22 +308,60 @@ func (s *Store) Job(ctx context.Context, id uuid.UUID) (jobs.Job, error) {
 }
 
 // Claim makes worker, which runs the given revision of the tool, the owner of
-// a queued job, or of a running job whose lease ran out (its worker died). It returns the job with its new attempt
-// number, or claimed=false with the job as it is when someone else holds it
-// or it is finished.
+// a queued job, or of a running job whose lease ran out (its worker died). It
+// returns the job with its new attempt number, or claimed=false with the job as
+// it is when someone else holds it, it is finished, or its project or key
+// already runs as many jobs as it may.
 func (s *Store) Claim(ctx context.Context, id uuid.UUID, worker string, revision int,
 	lease time.Duration) (job jobs.Job, claimed bool, err error) {
-	job, err = scanJob(s.pool.QueryRow(ctx, `
-		UPDATE jobs SET state = 'running', attempts = attempts + 1, epoch = epoch + 1, worker = $2,
-			tool_revision = $4, lease_until = now() + $3 * interval '1 millisecond', started_at = coalesce(started_at, now()),
-			error_kind = NULL, error = NULL
-		WHERE id = $1 AND (state = 'queued' OR (state = 'running' AND lease_until < now()))
-		RETURNING `+jobColumns, id, worker, lease.Milliseconds(), revision))
-	if errors.Is(err, ErrNotFound) {
-		job, err = s.Job(ctx, id)
-		return job, false, err
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		full, err := busy(ctx, tx, id)
+		if err != nil || full {
+			return err
+		}
+		job, err = scanJob(tx.QueryRow(ctx, `
+			UPDATE jobs SET state = 'running', attempts = attempts + 1, epoch = epoch + 1, worker = $2,
+				tool_revision = $4, lease_until = now() + $3 * interval '1 millisecond', started_at = coalesce(started_at, now()),
+				error_kind = NULL, error = NULL
+			WHERE id = $1 AND (state = 'queued' OR (state = 'running' AND lease_until < now()))
+			RETURNING `+jobColumns, id, worker, lease.Milliseconds(), revision))
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		claimed = err == nil
+		return err
+	})
+	if err != nil || claimed {
+		return job, claimed, err
 	}
-	return job, err == nil, err
+	job, err = s.Job(ctx, id)
+	return job, false, err
+}
+
+// busy reports whether the job must wait because of a limit on running jobs.
+// Claims under a limit hold the project's row, so two cannot both take the
+// last place.
+func busy(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
+	var project, owner uuid.UUID
+	var ofProject, ofKey int
+	err := tx.QueryRow(ctx, `SELECT j.project_id, j.owner, p.running_jobs, k.running_jobs FROM jobs j
+		JOIN projects p ON p.id = j.project_id JOIN api_keys k ON k.id = j.owner WHERE j.id = $1`, id).
+		Scan(&project, &owner, &ofProject, &ofKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // the claim will say that there is no such job
+	}
+	if err != nil || (ofProject == 0 && ofKey == 0) {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE", project); err != nil {
+		return false, err
+	}
+	var runningProject, runningKey int
+	// A job whose lease ran out has no worker, so it takes no place.
+	err = tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE owner = $2) FROM jobs
+		WHERE project_id = $1 AND state = 'running' AND lease_until >= now() AND id <> $3`, project, owner, id).
+		Scan(&runningProject, &runningKey)
+	return (ofProject > 0 && runningProject >= ofProject) || (ofKey > 0 && runningKey >= ofKey), err
 }
 
 // Extend renews the lease of the claim the worker holds. It returns false

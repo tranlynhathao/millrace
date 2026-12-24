@@ -35,7 +35,9 @@ func run(log *slog.Logger) error {
 	addr := r.String("HTTP_ADDR", ":8080")
 	runRelay := r.Bool("RELAY", true)
 	bootstrapKey := r.String("BOOTSTRAP_API_KEY", "")
+	operatorKey := r.String("OPERATOR_KEY", "")
 	srv := &api.Server{
+		OperatorKey:   operatorKey,
 		Log:           log,
 		MaxAttempts:   r.Int("MAX_ATTEMPTS", 4),
 		MaxInputBytes: int64(r.Int("MAX_INPUT_BYTES", 25<<20)),
@@ -46,6 +48,9 @@ func run(log *slog.Logger) error {
 	}
 	if err := r.Err(); err != nil {
 		return err
+	}
+	if operatorKey != "" && len(operatorKey) < 16 {
+		return errors.New("OPERATOR_KEY needs at least 16 characters")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -80,7 +85,7 @@ func run(log *slog.Logger) error {
 	}
 	defer q.Close()
 	if bootstrapKey != "" {
-		if _, err := st.EnsureKey(startup, "bootstrap", bootstrapKey); err != nil {
+		if err := st.EnsureKey(startup, "bootstrap", bootstrapKey); err != nil {
 			return err
 		}
 	}

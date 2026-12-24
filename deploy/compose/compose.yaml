@@ -59,6 +59,7 @@ services:
       <<: *deps
       S3_PUBLIC_ENDPOINT: localhost:58333
       BOOTSTRAP_API_KEY: millrace-dev-key
+      OPERATOR_KEY: millrace-dev-operator-key # creates projects; local use only
     ports: ["127.0.0.1:58080:8080", "127.0.0.1:59090:9090"]
     depends_on: &healthy
       postgres: { condition: service_healthy }

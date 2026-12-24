@@ -40,10 +40,11 @@ type Spec struct {
 	Inputs []string        `json:"inputs"` // object keys of the caller's uploads
 }
 
-// CheckOwner makes sure every input lies under the caller's own prefix.
+// CheckOwner makes sure every input is an upload under the caller's own prefix.
 func (s Spec) CheckOwner(prefix string) error {
 	for _, key := range s.Inputs {
-		if !strings.HasPrefix(key, prefix) || strings.Contains(key, "..") {
+		name, ok := strings.CutPrefix(key, prefix)
+		if _, err := uuid.Parse(name); !ok || err != nil || len(name) != 36 {
 			return fmt.Errorf("input %q is not one of your uploads", key)
 		}
 	}
@@ -68,8 +69,9 @@ type Output struct {
 
 // Job is a job as stored.
 type Job struct {
-	ID    uuid.UUID `json:"id"`
-	Owner uuid.UUID `json:"-"`
+	ID      uuid.UUID `json:"id"`
+	Owner   uuid.UUID `json:"-"` // the key that submitted it
+	Project uuid.UUID `json:"-"`
 	Spec
 	Revision    int             `json:"tool_revision,omitempty"` // of the tool that last ran it
 	State       State           `json:"state"`

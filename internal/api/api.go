@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,54 +20,77 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
-	"golang.org/x/time/rate"
 
+	"github.com/tranlynhathao/millrace/internal/access"
 	"github.com/tranlynhathao/millrace/internal/blob"
 	"github.com/tranlynhathao/millrace/internal/jobs"
 	"github.com/tranlynhathao/millrace/internal/obs"
-	"github.com/tranlynhathao/millrace/internal/queue"
 	"github.com/tranlynhathao/millrace/internal/store"
 	"github.com/tranlynhathao/millrace/internal/tool"
 )
 
+// Blobs is what the API needs of the object store: links that clients move the
+// bytes through, and the size of what they uploaded.
+type Blobs interface {
+	PresignPut(ctx context.Context, key string, ttl time.Duration) (*url.URL, error)
+	PresignGet(ctx context.Context, key string, ttl time.Duration) (*url.URL, error)
+	Size(ctx context.Context, key string) (int64, error)
+	Ready(ctx context.Context) error
+}
+
 // Server serves the API.
 type Server struct {
 	Store *store.Store
-	Blob  *blob.Store
-	Queue *queue.Queue
+	Blob  Blobs
+	Queue interface{ Ready() error }
 	Log   *slog.Logger
 
 	MaxAttempts   int
 	MaxInputBytes int64
 	UploadTTL     time.Duration
 	ResultTTL     time.Duration
-	// RatePerSecond and Burst limit each API key, per replica.
+	// RatePerSecond and Burst limit each API key that sets no rate of its own,
+	// per replica.
 	RatePerSecond float64
 	Burst         int
+	// OperatorKey manages projects; empty turns that off.
+	OperatorKey string
 
-	limiters sync.Map // key id -> *rate.Limiter
+	limiters sync.Map // key or project id -> *rate.Limiter
 }
-
-type ctxKey struct{}
 
 // Handler returns the routes with their middleware.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", s.ready)
-	mux.Handle("GET /v1/tools", s.authed(s.listTools))
-	mux.Handle("GET /v1/tools/{name}", s.authed(s.getTool))
-	mux.Handle("POST /v1/uploads", s.authed(s.createUploads))
-	mux.Handle("POST /v1/jobs", s.authed(s.createJob))
-	mux.Handle("GET /v1/jobs/{id}", s.authed(s.getJob))
+	mux.Handle("GET /v1/me", s.authed("", s.me))
+	mux.Handle("GET /v1/tools", s.authed("", s.listTools))
+	mux.Handle("GET /v1/tools/{name}", s.authed("", s.getTool))
+	mux.Handle("POST /v1/uploads", s.authed(access.Submit, s.createUploads))
+	mux.Handle("POST /v1/jobs", s.authed(access.Submit, s.createJob))
+	mux.Handle("GET /v1/jobs", s.authed(access.Read, s.listJobs))
+	mux.Handle("GET /v1/jobs/{id}", s.authed(access.Read, s.getJob))
+	mux.Handle("GET /v1/keys", s.authed(access.Admin, s.listKeys))
+	mux.Handle("POST /v1/keys", s.authed(access.Admin, s.createKey))
+	mux.Handle("DELETE /v1/keys/{id}", s.authed(access.Admin, s.revokeKey))
+	mux.Handle("GET /v1/audit", s.authed(access.Admin, s.auditLog))
+	mux.Handle("GET /v1/projects", s.operator(s.listProjects))
+	mux.Handle("POST /v1/projects", s.operator(s.createProject))
+	mux.Handle("PUT /v1/projects/{project}/limits", s.operator(s.setLimits))
+	mux.Handle("POST /v1/projects/{project}/keys", s.operator(s.createProjectKey))
 	return s.observe(mux)
 }
+
+// maxBody bounds a request: files do not pass through the API.
+const maxBody = 64 << 10
 
 // observe records metrics and an access log line for every request.
 func (s *Server) observe(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &recorder{ResponseWriter: w, code: http.StatusOK}
+		r.Body = http.MaxBytesReader(rec, r.Body, maxBody)
 		requestID := r.Header.Get("X-Request-Id")
 		if requestID == "" {
 			requestID = uuid.NewString()
@@ -113,45 +137,15 @@ type recorder struct {
 	code int
 }
 
+// Unwrap lets a response be flushed through the recorder.
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
 func (r *recorder) WriteHeader(code int) {
 	r.code = code
 	r.ResponseWriter.WriteHeader(code)
 }
 
-// authed checks the bearer key and the key's rate limit.
-func (s *Server) authed(next http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		key, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || key == "" {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			problem(w, http.StatusUnauthorized, "missing API key", "send Authorization: Bearer <key>")
-			return
-		}
-		owner, err := s.Store.Authenticate(r.Context(), key)
-		if errors.Is(err, store.ErrNotFound) {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			problem(w, http.StatusUnauthorized, "unknown API key", "")
-			return
-		}
-		if err != nil {
-			s.unavailable(w, err)
-			return
-		}
-		lim, _ := s.limiters.LoadOrStore(owner, rate.NewLimiter(rate.Limit(s.RatePerSecond), s.Burst))
-		if !lim.(*rate.Limiter).Allow() {
-			obs.RateLimited.Inc()
-			w.Header().Set("Retry-After", "1")
-			problem(w, http.StatusTooManyRequests, "rate limit exceeded", "")
-			return
-		}
-		r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, owner)))
-	})
-}
-
-func owner(r *http.Request) uuid.UUID { return r.Context().Value(ctxKey{}).(uuid.UUID) }
-
-func uploadPrefix(owner uuid.UUID) string { return "uploads/" + owner.String() + "/" }
+func uploadPrefix(project uuid.UUID) string { return "uploads/" + project.String() + "/" }
 
 // toolView is what clients see of a tool: how to use it, not how it is run.
 type toolView struct {
@@ -169,7 +163,7 @@ func viewTool(t *tool.Tool) toolView {
 }
 
 func (s *Server) listTools(w http.ResponseWriter, r *http.Request) {
-	tools, err := s.Store.Tools(r.Context(), "")
+	tools, err := s.Store.Tools(r.Context(), principal(r).Project.Name, "")
 	if err != nil {
 		s.unavailable(w, err)
 		return
@@ -187,22 +181,15 @@ func (s *Server) getTool(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// tool finds a tool, or answers the request with code and returns nil.
+// tool finds a tool the project may use, or answers the request with code and
+// returns nil.
 func (s *Server) tool(w http.ResponseWriter, r *http.Request, name string, code int) *tool.Tool {
-	var found []*tool.Tool
-	var err error
-	if name != "" { // an empty name would find them all
-		found, err = s.Store.Tools(r.Context(), name)
-	}
+	t, err := s.findTool(r.Context(), principal(r), name)
 	if err != nil {
-		s.unavailable(w, err)
+		s.fail(w, err, code)
 		return nil
 	}
-	if len(found) == 0 {
-		problem(w, code, "no such tool", "GET /v1/tools lists them")
-		return nil
-	}
-	return found[0]
+	return t
 }
 
 type upload struct {
@@ -223,22 +210,31 @@ func (s *Server) createUploads(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusUnprocessableEntity, "invalid count", fmt.Sprintf("count is 1 to %d", tool.MaxInputs))
 		return
 	}
-	prefix := uploadPrefix(owner(r))
-	out := make([]upload, req.Count)
-	for i := range out {
-		key := prefix + uuid.NewString()
-		u, err := s.Blob.PresignPut(r.Context(), key, s.UploadTTL)
-		if err != nil {
-			s.unavailable(w, err)
-			return
-		}
-		out[i] = upload{Key: key, URL: u.String(), Method: http.MethodPut}
+	out, err := s.uploads(r.Context(), principal(r), req.Count)
+	if err != nil {
+		s.unavailable(w, err)
+		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"uploads":    out,
 		"expires_at": time.Now().Add(s.UploadTTL).UTC(),
 		"max_bytes":  s.MaxInputBytes,
 	})
+}
+
+// uploads gives out places for count files of the caller's project.
+func (s *Server) uploads(ctx context.Context, who access.Principal, count int) ([]upload, error) {
+	prefix := uploadPrefix(who.Project.ID)
+	out := make([]upload, count)
+	for i := range out {
+		key := prefix + uuid.NewString()
+		u, err := s.Blob.PresignPut(ctx, key, s.UploadTTL)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = upload{Key: key, URL: u.String(), Method: http.MethodPut}
+	}
+	return out, nil
 }
 
 func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
@@ -254,48 +250,94 @@ func (s *Server) createJob(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusBadRequest, "idempotency key too long", "at most 200 characters")
 		return
 	}
-	who := owner(r)
-	t := s.tool(w, r, spec.Tool, http.StatusUnprocessableEntity)
-	if t == nil {
-		return
-	}
-	params, err := t.CheckParams(spec.Params)
-	if err := errors.Join(err, t.CheckInputs(len(spec.Inputs)), spec.CheckOwner(uploadPrefix(who))); err != nil {
-		problem(w, http.StatusUnprocessableEntity, "invalid job", err.Error())
-		return
-	}
-	spec.Params = params
-	most := s.MaxInputBytes
-	if t.Inputs.MaxBytes > 0 {
-		most = min(most, t.Inputs.MaxBytes)
-	}
-	if err := s.checkInputs(r.Context(), spec.Inputs, most); err != nil {
-		var bad *badInput
-		if errors.As(err, &bad) {
-			problem(w, http.StatusUnprocessableEntity, "invalid input", bad.msg)
-			return
-		}
-		s.unavailable(w, err)
-		return
-	}
-	headers := map[string]string{}
-	obs.Inject(r.Context(), headers) // the worker continues this trace
-	job, created, err := s.Store.CreateJob(r.Context(), who, idemKey, spec, s.MaxAttempts, headers)
-	if errors.Is(err, store.ErrIdempotencyMismatch) {
-		problem(w, http.StatusUnprocessableEntity, "idempotency key reused", "this key was used for a different request")
-		return
-	}
+	job, created, err := s.submit(r.Context(), principal(r), idemKey, spec)
 	if err != nil {
-		s.unavailable(w, err)
+		s.fail(w, err, http.StatusUnprocessableEntity)
 		return
 	}
 	w.Header().Set("Location", "/v1/jobs/"+job.ID.String())
 	code := http.StatusOK
 	if created {
 		code = http.StatusAccepted
-		obs.JobsCreated.WithLabelValues(job.Tool).Inc()
 	}
 	writeJSON(w, code, s.view(r.Context(), job))
+}
+
+// refusal is a request that cannot be served as it is.
+type refusal struct {
+	code          int // 0 lets the caller choose
+	title, detail string
+}
+
+func (e *refusal) Error() string { return strings.TrimSuffix(e.title+": "+e.detail, ": ") }
+
+// fail answers with a refusal, and with "try again" to anything else.
+func (s *Server) fail(w http.ResponseWriter, err error, code int) {
+	var no *refusal
+	if !errors.As(err, &no) {
+		s.unavailable(w, err)
+		return
+	}
+	if no.code != 0 {
+		code = no.code
+	}
+	if code == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", "3600")
+	}
+	problem(w, code, no.title, no.detail)
+}
+
+func (s *Server) findTool(ctx context.Context, who access.Principal, name string) (*tool.Tool, error) {
+	var found []*tool.Tool
+	var err error
+	if name != "" { // an empty name would find them all
+		found, err = s.Store.Tools(ctx, who.Project.Name, name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(found) == 0 {
+		return nil, &refusal{title: "no such tool", detail: "GET /v1/tools lists them"}
+	}
+	return found[0], nil
+}
+
+// submit checks a job and accepts it. HTTP and MCP both come through here.
+func (s *Server) submit(ctx context.Context, who access.Principal, idemKey string, spec jobs.Spec) (jobs.Job, bool, error) {
+	var none jobs.Job
+	t, err := s.findTool(ctx, who, spec.Tool)
+	if err != nil {
+		return none, false, err
+	}
+	params, err := t.CheckParams(spec.Params)
+	if err := errors.Join(err, t.CheckInputs(len(spec.Inputs)), spec.CheckOwner(uploadPrefix(who.Project.ID))); err != nil {
+		return none, false, &refusal{title: "invalid job", detail: err.Error()}
+	}
+	spec.Params = params
+	most := s.MaxInputBytes
+	if t.Inputs.MaxBytes > 0 {
+		most = min(most, t.Inputs.MaxBytes)
+	}
+	if err := s.checkInputs(ctx, spec.Inputs, most); err != nil {
+		var bad *badInput
+		if errors.As(err, &bad) {
+			return none, false, &refusal{title: "invalid input", detail: bad.msg}
+		}
+		return none, false, err
+	}
+	headers := map[string]string{}
+	obs.Inject(ctx, headers) // the worker continues this trace
+	job, created, err := s.Store.CreateJob(ctx, who, idemKey, spec, s.MaxAttempts, headers)
+	switch {
+	case errors.Is(err, store.ErrIdempotencyMismatch):
+		err = &refusal{title: "idempotency key reused", detail: "this key was used for a different request"}
+	case errors.Is(err, store.ErrProjectLimit), errors.Is(err, store.ErrKeyLimit):
+		obs.RateLimited.Inc()
+		err = &refusal{code: http.StatusTooManyRequests, title: "daily limit reached", detail: err.Error()}
+	case err == nil && created:
+		obs.JobsCreated.WithLabelValues(job.Tool).Inc()
+	}
+	return job, created, err
 }
 
 type badInput struct{ msg string }
@@ -329,7 +371,7 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 		problem(w, http.StatusNotFound, "no such job", "")
 		return
 	}
-	job, err := s.Store.GetJob(r.Context(), owner(r), id)
+	job, err := s.Store.GetJob(r.Context(), principal(r).Project.ID, id)
 	if errors.Is(err, store.ErrNotFound) {
 		problem(w, http.StatusNotFound, "no such job", "")
 		return
@@ -353,7 +395,7 @@ type outputView struct {
 	Name  string `json:"name"`
 	Type  string `json:"type"`
 	Bytes int64  `json:"bytes"`
-	URL   string `json:"url"`
+	URL   string `json:"url,omitempty"`
 }
 
 func (s *Server) view(ctx context.Context, job jobs.Job) jobView {

@@ -6,11 +6,12 @@ import (
 )
 
 func TestInputsMustBeTheCallersOwn(t *testing.T) {
-	const mine = "uploads/a/"
+	const mine, file = "uploads/a/", "4f1c2b0a-8d7e-4c39-9a51-0f6d2e7b9c13"
 	for key, ok := range map[string]bool{
-		mine + "1": true, "uploads/b/1": false, mine + "../b/1": false, "results/x/1/panorama.jpg": false, "": false,
+		mine + file: true, "uploads/b/" + file: false, mine + "../b/" + file: false, mine + "1": false,
+		mine + "urn:uuid:" + file: false, "results/x/1/panorama.jpg": false, "": false,
 	} {
-		if err := (Spec{Inputs: []string{mine + "0", key}}).CheckOwner(mine); (err == nil) != ok {
+		if err := (Spec{Inputs: []string{mine + file, key}}).CheckOwner(mine); (err == nil) != ok {
 			t.Errorf("%q gave %v", key, err)
 		}
 	}

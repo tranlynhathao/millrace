@@ -57,6 +57,21 @@ millctl run scene -points 500000 room1.jpg room2.jpg # writes scene.glb
 `make kind` installs the Helm chart in a local cluster, where KEDA adds workers as the queue grows, and
 `make kind-e2e` checks it. `make help` lists the rest.
 
+## Projects and keys
+
+Every API key belongs to a project, and a project sees only its own jobs, files, keys and audit log. A key has the
+scopes it needs (`submit`, `read`, `admin`; none includes another), an optional expiry and optional limits on requests
+a second, jobs running at once and jobs a day. Only the hash of a key is stored. The audit log is appended to and
+nothing else: a trigger in the database refuses to change or remove a line.
+
+```sh
+export MILLRACE_KEY=millrace-dev-operator-key   # creates projects and keys, reads nothing inside them
+millctl project create vision -running 4 -daily 1000
+millctl key create team-admin -project vision -scopes submit,read,admin
+```
+
+A tool whose manifest names `projects: [vision]` is seen and used by those projects only.
+
 ## Give it to an AI agent
 
 `millctl mcp` offers every tool of a server over the [Model Context Protocol](https://modelcontextprotocol.io). It runs

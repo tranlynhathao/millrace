@@ -125,6 +125,9 @@ func (c *Client) call(ctx context.Context, method, path string, header http.Head
 		_ = json.NewDecoder(resp.Body).Decode(e) // a proxy may answer without a problem document
 		return e
 	}
+	if out == nil {
+		return nil
+	}
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
