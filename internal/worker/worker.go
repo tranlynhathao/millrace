@@ -205,8 +205,9 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		w.heartbeat(runCtx, cancelRun, &lost, msg, job)
 	}()
 	out := w.jobLog(log, job.ID, job.Epoch, w.dir(job))
+	// Written with whatever follows: within half a second, or with the outcome of
+	// a job that is done sooner.
 	out.note("attempt %d on %s", job.Attempts, w.ID)
-	out.flush(runCtx)
 	followDone := make(chan struct{})
 	go func() {
 		defer close(followDone)
@@ -240,7 +241,14 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		}
 		out.note("attempt failed: %s: %s", kind, publicMessage(kind))
 	}
-	out.end(finish) // before the outcome, so that a finished job's log is whole
+	// The last lines go with the outcome, so that a finished job's log is whole;
+	// without an outcome to record, on their own.
+	var last *store.Tail
+	if lost.Load() || ctx.Err() != nil {
+		out.end(finish)
+	} else {
+		last = out.take()
+	}
 	failure = nil
 	switch {
 	case lost.Load():
@@ -254,7 +262,14 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		log.Info("handed back unfinished")
 		count("released")
 	case runErr == nil:
-		if ok, err := w.Store.Succeed(finish, job.ID, job.Epoch, done); err != nil {
+		done.Last = last
+		ok, err := w.Store.Succeed(finish, job.ID, job.Epoch, done)
+		if err != nil { // a log that cannot be written does not fail its job
+			log.Warn("record success with its log", "err", err)
+			done.Last = nil
+			ok, err = w.Store.Succeed(finish, job.ID, job.Epoch, done)
+		}
+		if err != nil {
 			log.Error("record success", "err", err)
 			_ = msg.NakWithDelay(5 * time.Second)
 			return
@@ -270,7 +285,11 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		obs.JobLatency.WithLabelValues(w.Tool.Name).Observe(time.Since(job.CreatedAt).Seconds())
 		log.Info("succeeded")
 	case errors.As(runErr, &failure) && failure.Final:
-		if _, ok, err := w.Store.Fail(finish, job.ID, job.Epoch, true, failure.Kind, short(failure.Message), 0); err != nil || !ok {
+		_, ok, err := w.Store.Fail(finish, job.ID, job.Epoch, true, failure.Kind, short(failure.Message), 0, last)
+		if err != nil {
+			_, ok, err = w.Store.Fail(finish, job.ID, job.Epoch, true, failure.Kind, short(failure.Message), 0)
+		}
+		if err != nil || !ok {
 			log.Error("record failure", "err", err, "recorded", ok)
 			_ = msg.NakWithDelay(5 * time.Second)
 			return
@@ -284,7 +303,10 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 			kind = failure.Kind
 		}
 		delay := backoff(job.Attempts)
-		state, _, err := w.Store.Fail(finish, job.ID, job.Epoch, false, kind, publicMessage(kind), delay)
+		state, _, err := w.Store.Fail(finish, job.ID, job.Epoch, false, kind, publicMessage(kind), delay, last)
+		if err != nil {
+			state, _, err = w.Store.Fail(finish, job.ID, job.Epoch, false, kind, publicMessage(kind), delay)
+		}
 		if err != nil {
 			log.Error("record failure", "err", err)
 			_ = msg.NakWithDelay(5 * time.Second)

@@ -10,6 +10,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"github.com/tranlynhathao/millrace/internal/store"
 )
 
 const (
@@ -112,8 +114,23 @@ func (l *jobLog) follow(ctx context.Context) {
 	}
 }
 
+// take gives the lines not yet written, to be written with the job's outcome.
+func (l *jobLog) take() *store.Tail {
+	l.noteDropped()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	lines := l.pending
+	l.pending, l.changed = nil, false
+	return &store.Tail{Lines: lines, Progress: l.progress}
+}
+
 // end writes the last lines, after the program's own.
 func (l *jobLog) end(ctx context.Context) {
+	l.noteDropped()
+	l.flush(ctx)
+}
+
+func (l *jobLog) noteDropped() {
 	l.mu.Lock()
 	dropped := l.dropped
 	l.dropped = 0
@@ -121,5 +138,4 @@ func (l *jobLog) end(ctx context.Context) {
 	if dropped > 0 {
 		l.note("%d more lines were not kept", dropped)
 	}
-	l.flush(ctx)
 }

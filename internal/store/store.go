@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io/fs"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -334,6 +335,7 @@ type Done struct {
 	Outputs    []jobs.Output
 	CacheKey   []byte     // nil when the result must not stand in for another run
 	CachedFrom *uuid.UUID // the job the result was taken from
+	Last       *Tail      // written with the outcome
 }
 
 // Succeed records the result of an attempt. Like every update below it is
@@ -346,19 +348,38 @@ func (s *Store) Succeed(ctx context.Context, id uuid.UUID, epoch int64, done Don
 		return false, err
 	}
 	_, ok, err := s.end(ctx, `UPDATE jobs SET state = 'succeeded', result = $3, outputs = $4, cache_key = $5,
-		cached_from = $6, finished_at = now(), lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, done.Result, files, done.CacheKey, done.CachedFrom)
+		cached_from = $6, finished_at = now(), lease_until = NULL, progress = {progress}
+		WHERE id = $1 AND epoch = $2 AND state = 'running'`, done.Last, id, epoch, done.Result, files, done.CacheKey, done.CachedFrom)
 	return ok, err
+}
+
+// Tail is the end of an attempt's log. Writing it with the outcome, in one
+// statement, saves a short job a transaction and keeps a finished job's log whole.
+type Tail struct {
+	Lines    []string
+	Progress int
 }
 
 // end runs an update that may finish a job, then moves its run on or tells the
 // project's webhooks, in the same transaction.
-func (s *Store) end(ctx context.Context, sql string, args ...any) (state jobs.State, ok bool, err error) {
+func (s *Store) end(ctx context.Context, update string, last *Tail, args ...any) (state jobs.State, ok bool, err error) {
+	var progress *int
+	var lines []string
+	if last != nil {
+		progress, lines = &last.Progress, last.Lines
+	}
+	args = append(args, progress, lines)
+	update = strings.Replace(update, "{progress}", fmt.Sprintf("coalesce($%d, progress)", len(args)-1), 1)
+	sql := fmt.Sprintf(`WITH ended AS (%s RETURNING state::text AS state, run_id, id, project_id, tool, attempts,
+			coalesce(error_kind, '') AS kind, coalesce(error, '') AS message),
+		logged AS (INSERT INTO job_logs (job_id, attempt, line)
+			SELECT e.id, e.attempts, l.line FROM ended e, unnest($%d::text[]) WITH ORDINALITY AS l (line, n) ORDER BY l.n)
+		SELECT state, run_id, id, project_id, tool, kind, message FROM ended`, update, len(args))
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var to, toolName, kind, message string
 		var id, project uuid.UUID
 		var run *uuid.UUID
-		err := tx.QueryRow(ctx, sql+" RETURNING state::text, run_id, id, project_id, tool, coalesce(error_kind, ''), coalesce(error, '')",
-			args...).Scan(&to, &run, &id, &project, &toolName, &kind, &message)
+		err := tx.QueryRow(ctx, sql, args...).Scan(&to, &run, &id, &project, &toolName, &kind, &message)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -387,9 +408,14 @@ func (s *Store) end(ctx context.Context, sql string, args ...any) (state jobs.St
 // Fail ends an attempt that failed. A permanent failure (the request's fault)
 // ends the job as failed. A transient one puts the job back in the queue, or
 // ends it as dead once max_attempts attempts were made. The next attempt waits
-// for pause. It returns the state the job is left in.
+// for pause. It returns the state the job is left in. The end of the attempt's
+// log, when given, is written with it.
 func (s *Store) Fail(ctx context.Context, id uuid.UUID, epoch int64, permanent bool, kind, message string,
-	pause time.Duration) (jobs.State, bool, error) {
+	pause time.Duration, last ...*Tail) (jobs.State, bool, error) {
+	var tail *Tail
+	if len(last) > 0 {
+		tail = last[0]
+	}
 	return s.end(ctx, `
 		UPDATE jobs SET
 			state = CASE WHEN $3 THEN 'failed'::job_state
@@ -397,8 +423,9 @@ func (s *Store) Fail(ctx context.Context, id uuid.UUID, epoch int64, permanent b
 			             ELSE 'queued'::job_state END,
 			error_kind = $4, error = $5, lease_until = NULL, worker = NULL,
 			available_at = now() + $6 * interval '1 millisecond',
-			finished_at = CASE WHEN $3 OR attempts >= max_attempts THEN now() END
-		WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, permanent, kind, message, pause.Milliseconds())
+			finished_at = CASE WHEN $3 OR attempts >= max_attempts THEN now() END,
+			progress = {progress}
+		WHERE id = $1 AND epoch = $2 AND state = 'running'`, tail, id, epoch, permanent, kind, message, pause.Milliseconds())
 }
 
 // Release gives a job back to the queue without counting the attempt, for a
@@ -412,7 +439,8 @@ func (s *Store) Release(ctx context.Context, id uuid.UUID, epoch int64) (bool, e
 // attempt killed its worker before it could report.
 func (s *Store) Bury(ctx context.Context, id uuid.UUID, epoch int64, message string) (bool, error) {
 	_, ok, err := s.end(ctx, `UPDATE jobs SET state = 'dead', error_kind = 'too_many_attempts', error = $3,
-		finished_at = now(), lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, message)
+		finished_at = now(), lease_until = NULL, progress = {progress}
+		WHERE id = $1 AND epoch = $2 AND state = 'running'`, nil, id, epoch, message)
 	return ok, err
 }
 
