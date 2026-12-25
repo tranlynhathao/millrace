@@ -182,3 +182,49 @@ func TestWhenToLookAgain(t *testing.T) {
 		t.Fatalf("during the pause: %v %s", claimed, wait)
 	}
 }
+
+// A worker that comes back after its lease ran out does not take back a place
+// that has gone to another job. Found by the model in test/model.
+func TestALateHeartbeatKeepsTheLimit(t *testing.T) {
+	f := open(t)
+	a := f.project("alpha", access.Limits{RunningJobs: 1})
+	f.submit(a, "copy", 2)
+	ctx := t.Context()
+	claim := func(lease time.Duration) jobs.Job {
+		t.Helper()
+		job, claimed, _, err := f.st.Next(ctx, "copy", "w", 1, lease)
+		if err != nil || !claimed {
+			t.Fatal(claimed, err)
+		}
+		return job
+	}
+	renew := func(job jobs.Job) bool {
+		t.Helper()
+		ok, err := f.st.Extend(ctx, job.ID, job.Epoch, time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	// The older job fails and pauses, so that the younger one runs.
+	older := claim(time.Minute)
+	if _, _, err := f.st.Fail(ctx, older.ID, older.Epoch, false, "transient", "", 300*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	late := claim(50 * time.Millisecond)
+	if late.ID == older.ID {
+		t.Fatal("the older job did not pause")
+	}
+	time.Sleep(400 * time.Millisecond) // the lease runs out, and the pause ends
+	other := claim(time.Minute)
+	if other.ID != older.ID {
+		t.Fatalf("the late worker's job was taken instead of the older one")
+	}
+	if renew(late) {
+		t.Fatal("renewed although the project's one place is taken")
+	}
+	f.succeed(other)
+	if !renew(late) {
+		t.Fatal("not renewed although the place is free and nobody took the job")
+	}
+}
