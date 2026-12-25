@@ -1,0 +1,6 @@
+name: noop
+revision: 1
+description: Does nothing. It is here to measure what the service itself costs a job.
+inputs: { description: Nothing is read., min: 0, max: 1, types: [text/plain] }
+run:
+  command: [/bin/true]

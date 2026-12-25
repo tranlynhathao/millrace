@@ -1,0 +1,70 @@
+# What the service itself costs a job, measured with a tool that does nothing:
+# an earlier commit and this one, turn and turn about on one machine.
+#   gh workflow run measure.yml -f baseline=<commit>
+name: Measure
+
+on:
+  workflow_dispatch:
+    inputs:
+      baseline: { description: A commit to measure beside this one, required: true }
+
+permissions: { contents: read }
+
+jobs:
+  overhead:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true, fetch-depth: 0 }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: git worktree add ../baseline "$BASELINE" && git -C ../baseline submodule update --init
+        env: { BASELINE: "${{ inputs.baseline }}" }
+      - run: |
+          mkdir -p runs/overhead
+          # Both are measured with this commit's tool and program.
+          compose() { docker compose -f "$1/deploy/compose/compose.yaml" -f "$1/test/load/overhead/compose.yaml" "${@:2}"; }
+          measure() { # the code to measure, the name of the result
+            mkdir -p "$1/test/load" && test "$1" = . || cp -r test/load/overhead "$1/test/load/"
+            compose "$1" up --build --detach --wait postgres nats s3 api noop
+            go run ./test/load/overhead -rates 20,100,200 -for 30s -burst 5000 \
+              -pause "docker compose -f $1/deploy/compose/compose.yaml -f $1/test/load/overhead/compose.yaml stop noop" \
+              -resume "docker compose -f $1/deploy/compose/compose.yaml -f $1/test/load/overhead/compose.yaml start noop" \
+              -out "runs/overhead/$2.json"
+            TRACES_TO=http://jaeger:4318 compose "$1" --profile monitoring up --detach --wait postgres nats s3 api noop jaeger
+            go run ./test/load/overhead -rates "" -traces http://localhost:53001 -out "runs/overhead/$2-stages.json"
+            compose "$1" --profile monitoring down --volumes
+          }
+          for n in 1 2; do
+            measure ../baseline "before-$n"
+            measure . "after-$n"
+          done
+        env: { RATE_PER_SECOND: "10000" }
+      - uses: actions/upload-artifact@v7
+        with: { name: overhead, path: runs/overhead }
+
+  # Was the slower median at six panoramas a second noise, or the turns that
+  # projects take since 969fb1d? Each is measured five times, turn about.
+  six:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true, fetch-depth: 0 }
+      - run: git worktree add ../before 969fb1d && git -C ../before submodule update --init
+      - run: |
+          mkdir -p runs/six && chmod 777 runs/six
+          measure() { # the code to measure, the name of the result
+            make -C "$1" up
+            docker run --rm --network host -v "$PWD:/src" -w /src grafana/k6:2.4.0 run --quiet \
+              -e RATE=6 -e DURATION=60s --summary-export "runs/six/$2.json" test/load/load.js || test $? = 99
+            make -C "$1" down
+          }
+          for n in 1 2 3 4 5; do
+            measure ../before "before-$n"
+            measure . "after-$n"
+          done
+        env: { WORKERS: "3", RATE_PER_SECOND: "1000" }
+      - uses: actions/upload-artifact@v7
+        with: { name: six, path: runs/six }

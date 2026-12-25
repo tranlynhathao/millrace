@@ -1,0 +1,25 @@
+# The tool that does nothing, added to the service of `make up` to measure it:
+#   docker compose -f deploy/compose/compose.yaml -f test/load/overhead/compose.yaml up --build --detach --wait
+# Paths are read from the folder of the first file.
+services:
+  noop:
+    build:
+      context: ../../test/load/overhead/noop
+      additional_contexts: { worker: "service:worker" }
+    image: millrace/noop:dev
+    environment:
+      DATABASE_URL: postgres://millrace:millrace-dev@postgres:5432/millrace
+      NATS_URL: nats://nats:4222
+      S3_ENDPOINT: s3:8333
+      S3_ACCESS_KEY: millrace-dev
+      S3_SECRET_KEY: millrace-dev-secret
+      LEASE: ${LEASE:-30s}
+      SLOTS: 4
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${TRACES_TO:-}
+    deploy:
+      replicas: 4
+    stop_grace_period: 30s
+    depends_on:
+      postgres: { condition: service_healthy }
+      nats: { condition: service_healthy }
+      s3: { condition: service_healthy }
