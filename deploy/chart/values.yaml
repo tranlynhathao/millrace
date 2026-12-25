@@ -38,7 +38,10 @@ api:
 #       slots: 1                  # jobs a worker runs at once
 #       resources:
 #         requests: { cpu: "1", memory: 1Gi }
-#         limits: { memory: 2Gi } # for a GPU: { nvidia.com/gpu: 1 }
+#         limits: { memory: 2Gi }
+#       gpu: { count: 1, memory: 8Gi } # as in tool.yaml; adds nvidia.com/gpu, a toleration and, for the
+#                                      # memory, a need for the label nvidia.com/gpu.memory. With scaling.min 0
+#                                      # no GPU is held while there is nothing to do.
 #       nodeSelector: {}
 #       tolerations: []
 #       scaling:

@@ -72,6 +72,7 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - run: make kind
+      - run: make kind-gpu
       - run: make kind-e2e
       - name: Cluster state
         if: failure()

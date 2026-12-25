@@ -1,0 +1,8 @@
+name: gpu-trial
+revision: 1
+description: Does nothing, on a worker that asks for a GPU. It is here for the tests.
+inputs: { description: Nothing is read., min: 0, max: 1, types: [text/plain] }
+gpu: { count: 1, memory: 8Gi }
+run:
+  command: [/bin/true]
+cache: false

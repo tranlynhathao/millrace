@@ -1,6 +1,14 @@
 {{- range $tool, $worker := .Values.tools }}
 {{- $labels := include "millrace.labels" (dict "root" $ "component" $tool) }}
 {{- $name := printf "%s-%s" $.Release.Name $tool }}
+{{- $resources := deepCopy (default dict $worker.resources) }}
+{{- $tolerations := default list $worker.tolerations }}
+{{- with $worker.gpu }}
+{{- $limits := default dict $resources.limits }}
+{{- $_ := set $limits "nvidia.com/gpu" .count }}
+{{- $_ := set $resources "limits" $limits }}
+{{- $tolerations = append $tolerations (dict "key" "nvidia.com/gpu" "operator" "Exists" "effect" "NoSchedule") }}
+{{- end }}
 ---
 # Makes the tool known to clients, also when no worker of it is running.
 apiVersion: batch/v1
@@ -43,6 +51,10 @@ spec:
   {{- if not $.Values.keda.enabled }}
   replicas: {{ max 1 $worker.scaling.min }}
   {{- end }}
+  {{- if $worker.gpu }}
+  # A new worker waits for the old one's GPU instead of asking for one more.
+  strategy: { type: RollingUpdate, rollingUpdate: { maxSurge: 0, maxUnavailable: 1 } }
+  {{- end }}
   selector:
     matchLabels: {{- $labels | nindent 6 }}
   template:
@@ -61,8 +73,25 @@ spec:
       {{- with $worker.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}
-      {{- with $worker.tolerations }}
+      {{- with $tolerations }}
       tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if and $worker.gpu $worker.gpu.memory }}
+      # The label NVIDIA's GPU feature discovery puts on a node, in MiB.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: nvidia.com/gpu.memory
+                    operator: Gt
+                    values:
+                      {{- $m := $worker.gpu.memory }}
+                      {{- if hasSuffix "Gi" $m }}
+                      - {{ sub (mul (int (trimSuffix "Gi" $m)) 1024) 1 | quote }}
+                      {{- else }}
+                      - {{ sub (int (trimSuffix "Mi" $m)) 1 | quote }}
+                      {{- end }}
       {{- end }}
       containers:
         - name: worker
@@ -82,7 +111,7 @@ spec:
             httpGet: { path: /metrics, port: metrics }
             initialDelaySeconds: 10
             periodSeconds: 20
-          resources: {{- toYaml $worker.resources | nindent 12 }}
+          resources: {{- toYaml $resources | nindent 12 }}
           volumeMounts:
             - { name: work, mountPath: /work }
       volumes:

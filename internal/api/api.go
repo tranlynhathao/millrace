@@ -201,11 +201,12 @@ type toolView struct {
 	Inputs      tool.Inputs        `json:"inputs"`
 	Params      *jsonschema.Schema `json:"params"`
 	Outputs     []tool.Output      `json:"outputs"`
+	GPU         *tool.GPU          `json:"gpu,omitempty"`
 }
 
 func viewTool(t *tool.Tool) toolView {
 	return toolView{Name: t.Name, Revision: t.Revision, Description: t.Description, Inputs: t.Inputs,
-		Params: t.Schema(), Outputs: t.Outputs}
+		Params: t.Schema(), Outputs: t.Outputs, GPU: t.GPU}
 }
 
 func (s *Server) listTools(w http.ResponseWriter, r *http.Request) {
@@ -442,7 +443,11 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 	if !job.State.Terminal() {
 		w.Header().Set("Retry-After", "1")
 	}
-	writeJSON(w, http.StatusOK, s.view(r.Context(), job))
+	view := s.view(r.Context(), job)
+	if job.State == jobs.Queued {
+		view.WaitingFor = s.waitingFor(r.Context(), principal(r).Project.Name, job)
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 // getJobLog returns the lines that follow ?after=, the id of the last one read.
@@ -471,6 +476,9 @@ func (s *Server) getJobLog(w http.ResponseWriter, r *http.Request) {
 type jobView struct {
 	jobs.Job
 	Outputs []outputView `json:"outputs,omitempty"`
+	// WaitingFor says, of a queued job asked about on its own, what stands
+	// between it and a worker.
+	WaitingFor string `json:"waiting_for,omitempty"`
 }
 
 type outputView struct {
@@ -478,6 +486,33 @@ type outputView struct {
 	Type  string `json:"type"`
 	Bytes int64  `json:"bytes"`
 	URL   string `json:"url,omitempty"`
+}
+
+// waitingFor puts what a queued job waits for into words. A failure to find out
+// leaves it unsaid. It tells of the project's own jobs, not of others'.
+func (s *Server) waitingFor(ctx context.Context, project string, job jobs.Job) string {
+	wait, err := s.Store.WaitOf(ctx, job.ID)
+	if err != nil {
+		s.Log.Warn("waiting", "err", err)
+		return ""
+	}
+	var needs string
+	if tools, err := s.Store.Tools(ctx, project, job.Tool); err == nil && len(tools) == 1 && tools[0].GPU != nil {
+		needs = " with " + tools[0].GPU.String()
+	}
+	switch {
+	case wait.Pause > 0:
+		return fmt.Sprintf("another attempt, in %s", wait.Pause.Round(time.Second)+time.Second)
+	case wait.KeyFull:
+		return "a place among the key's running jobs, which are at its limit"
+	case wait.ProjectFull:
+		return "a place among the project's running jobs, which are at its limit"
+	case wait.Idle && time.Since(job.CreatedAt) > 5*time.Second:
+		return "a worker" + needs + ": none of the tool has taken a job"
+	case wait.Ahead > 0:
+		return fmt.Sprintf("a free worker%s; %d of the project's jobs are ahead", needs, wait.Ahead)
+	}
+	return "a free worker" + needs
 }
 
 func (s *Server) view(ctx context.Context, job jobs.Job) jobView {

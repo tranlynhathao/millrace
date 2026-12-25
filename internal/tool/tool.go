@@ -41,9 +41,29 @@ type Tool struct {
 	// Cache false says that the same inputs need not give the same outputs, so
 	// an earlier result must not stand in for a run.
 	Cache *bool `json:"cache,omitempty"`
+	// GPU is what a worker of the tool needs to be given. Whatever starts the
+	// workers has to provide it: the chart does, from the same two values.
+	GPU *GPU `json:"gpu,omitempty"`
 
 	dir    string // where the manifest is; the program starts there
 	params *jsonschema.Resolved
+}
+
+// GPU is a number of GPUs and the least memory each must have.
+type GPU struct {
+	Count  int    `json:"count"`
+	Memory string `json:"memory,omitempty"` // like 8Gi
+}
+
+func (g GPU) String() string {
+	s := fmt.Sprintf("%d GPU", g.Count)
+	if g.Count > 1 {
+		s += "s"
+	}
+	if g.Memory != "" {
+		s += " with " + g.Memory + " of memory"
+	}
+	return s
 }
 
 // Inputs are the files a job brings.
@@ -121,6 +141,7 @@ var extensions = map[string]string{
 var (
 	toolName  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 	paramName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+	gpuMemory = regexp.MustCompile(`^[1-9][0-9]{0,6}(Mi|Gi)$`)
 	fileName  = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,79}$`)
 	// reserved names mean something else in a command or to a client.
 	reserved = []string{"inputs", "out", "files", "folder", "wait_seconds", "idempotency_key"}
@@ -179,6 +200,9 @@ func (t *Tool) check() error {
 		return fmt.Errorf("run: batch.max is 2 to %d", maxBatch)
 	case t.Run.Batch != nil && (t.Run.Batch.Wait < 0 || t.Run.Batch.Wait > Duration(5*time.Second)):
 		return errors.New("run: batch.wait is at most 5s")
+	}
+	if g := t.GPU; g != nil && (g.Count < 1 || g.Count > 16 || (g.Memory != "" && !gpuMemory.MatchString(g.Memory))) {
+		return errors.New("gpu: count is 1 to 16, and memory is written like 8Gi or 512Mi")
 	}
 	for _, p := range t.Projects {
 		if !toolName.MatchString(p) {

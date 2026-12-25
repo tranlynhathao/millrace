@@ -1,0 +1,10 @@
+# Added to deploy/kind/values.yaml by `make kind-gpu`.
+tools:
+  gpu-trial:
+    image: { repository: millrace/gpu-trial, tag: dev, pullPolicy: Never }
+    slots: 1
+    gpu: { count: 1, memory: 8Gi }
+    resources:
+      requests: { cpu: 50m, memory: 32Mi }
+      limits: { memory: 128Mi }
+    scaling: { min: 0, max: 1, jobsPerWorker: 4, cooldownSeconds: 20 }
