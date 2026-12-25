@@ -7,7 +7,6 @@ on:
     inputs:
       minutes: { description: Minutes of load and faults, default: "30" }
       seed: { description: Seed of the faults, default: "" }
-  push: { branches: [r2-faults] } # until this is on main
   schedule:
     - cron: "17 3 * * 1"
 
@@ -29,7 +28,7 @@ jobs:
       - run: docker compose up --build --detach --wait api api2 run-python
       - name: Load and faults
         env:
-          CHAOS_MINUTES: ${{ inputs.minutes || (github.event_name == 'push' && '6') || '30' }}
+          CHAOS_MINUTES: ${{ inputs.minutes || '30' }}
           CHAOS_SEED: ${{ inputs.seed }}
         run: go test -tags chaos -v -count 1 -timeout 85m ./test/chaos | tee chaos.log; exit "${PIPESTATUS[0]}"
       - name: Service logs
