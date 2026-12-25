@@ -2,7 +2,12 @@
 # The first two artifacts go into demo/runs, the last into the README.
 name: Record
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: A commit to run the load test on as well, on the same machine
+        default: ""
 
 permissions: { contents: read }
 
@@ -43,18 +48,31 @@ jobs:
 
   load:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-        with: { submodules: true }
-      - run: make up
-        env: { WORKERS: "3", RATE_PER_SECOND: "1000" } # every simulated user shares one key
+        with: { submodules: true, fetch-depth: 0 }
+      # An earlier commit measured on the same machine tells a change in the
+      # code apart from a change of machine.
+      - if: inputs.baseline != ''
+        run: git worktree add ../baseline "$BASELINE" && git -C ../baseline submodule update --init
+        env: { BASELINE: "${{ inputs.baseline }}" }
       # A rate above what the workers can do fails its thresholds, which is a result too.
       - run: |
-          mkdir runs && chmod 777 runs
-          for rate in 2 4 6 8; do
-            docker run --rm --network host -v "$PWD:/src" -w /src grafana/k6:2.4.0 run --quiet \
-              -e RATE=$rate -e DURATION=60s --summary-export runs/rate-$rate.json test/load/load.js || test $? = 99
-          done
+          measure() { # the code to measure, the folder for its results
+            mkdir -p "$2" && chmod 777 "$2"
+            make -C "$1" up
+            for rate in 2 4 6 8; do
+              docker run --rm --network host -v "$PWD:/src" -w /src grafana/k6:2.4.0 run --quiet \
+                -e RATE=$rate -e DURATION=60s --summary-export "$2/rate-$rate.json" test/load/load.js || test $? = 99
+            done
+            # Where each job's time went, as the workers logged it.
+            docker compose -f "$1/deploy/compose/compose.yaml" logs --no-log-prefix panorama |
+              jq -Rc 'fromjson? | select(.msg == "executed") | .ms' > "$2/stages.jsonl"
+            make -C "$1" down
+          }
+          if test -d ../baseline; then measure ../baseline runs/baseline; fi
+          measure . runs
+        env: { WORKERS: "3", RATE_PER_SECOND: "1000" } # every simulated user shares one key
       - uses: actions/upload-artifact@v7
         with: { name: load, path: runs }
