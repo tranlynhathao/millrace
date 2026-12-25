@@ -163,9 +163,15 @@ func main() {
 		}
 		return
 	}
+	if name == "sandbox" {
+		if err := recordSandbox(ctx, *out); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	s, ok := scenarios[name]
 	if !ok {
-		log.Fatalf("name a scenario: worker, queue, burst, scene, pipeline or approval")
+		log.Fatalf("name a scenario: worker, queue, burst, scene, pipeline, approval or sandbox")
 	}
 	if err := record(ctx, name, s, *photos, *out); err != nil {
 		log.Fatal(err)

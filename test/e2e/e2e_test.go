@@ -484,7 +484,9 @@ func TestWorkersScale(t *testing.T) {
 	before := workers()
 	submitted := time.Now()
 	var queued []client.Job
-	for range 6 {
+	// A job takes some seconds and the autoscaler looks every 15: the queue has to
+	// outlast several looks, or one worker empties it before there is a second.
+	for range 18 {
 		queued = append(queued, submit(ctx, t, "whole", photo("large", "img1.jpg"), photo("large", "img2.jpg")))
 	}
 	for workers() <= before {

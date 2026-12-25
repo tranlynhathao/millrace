@@ -12,6 +12,7 @@
     <script type="module" src="pipeline.js"></script>
     <script type="module" src="fair.js"></script>
     <script type="module" src="approval.js"></script>
+    <script type="module" src="sandbox.js"></script>
   </head>
   <body>
     <header>
@@ -96,6 +97,27 @@
           <li class="b">team B's job</li>
         </ul>
         <p id="fair-source"></p>
+      </section>
+
+      <section class="sandbox" aria-labelledby="sent">
+        <h2 id="sent">An agent sends code, and it runs in a box</h2>
+        <p>
+          The code is run as it comes, over MCP, by the <code>run-python</code> tool. It adds up the file it was given.
+          It also tries to get out: the job has no network and can read nothing of the worker's.
+        </p>
+        <div class="sides">
+          <figure>
+            <figcaption>What the agent sent</figcaption>
+            <pre tabindex="0"><code id="code"></code></pre>
+          </figure>
+          <div>
+            <h3>What it was refused</h3>
+            <ul id="printed"></ul>
+            <h3>What it got back, in result.zip</h3>
+            <p id="report"></p>
+          </div>
+        </div>
+        <p id="ran"></p>
       </section>
 
       <section class="approval" aria-labelledby="asked">

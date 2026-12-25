@@ -2,7 +2,7 @@ apiVersion: v2
 name: millrace
 description: Runs programs and AI models as a job service - API, outbox relay and autoscaled workers
 type: application
-version: 0.4.0
-appVersion: "0.4.0"
+version: 0.5.0
+appVersion: "0.5.0"
 kubeVersion: ">=1.30.0-0"
 home: https://github.com/tranlynhathao/millrace

@@ -1,0 +1,312 @@
+=== RUN   TestPromisesHoldUnderFaults
+    chaos_test.go:162: 30 minutes, seed 1798224801
+    chaos_test.go:323: 18:53:29 pause worker: millrace-run-python-2 for 21s
+    chaos_test.go:323: 18:53:39 cut: millrace-api2-1 from millrace-postgres-1 for 10s
+    chaos_test.go:323: 18:53:41 cut: millrace-api-1 from millrace-nats-1 for 25s
+    chaos_test.go:323: 18:53:47 cut: millrace-api2-1 from millrace-postgres-1 for 11s
+    chaos_test.go:323: 18:53:55 kill worker: millrace-run-python-2 for 15s
+    chaos_test.go:323: 18:53:58 kill nats: millrace-nats-1 for 5s
+    chaos_test.go:323: 18:54:08 kill postgres: millrace-postgres-1 for 26s
+    chaos_test.go:323: 18:54:12 kill worker: millrace-run-python-2 for 14s
+    chaos_test.go:323: 18:54:24 kill nats: millrace-nats-1 for 6s
+    chaos_test.go:323: 18:54:35 cut: millrace-run-python-3 from millrace-s3-1 for 24s
+    chaos_test.go:323: 18:54:45 kill worker: millrace-run-python-1 for 4s
+    chaos_test.go:323: 18:54:54 cut: millrace-run-python-2 from millrace-s3-1 for 5s
+    chaos_test.go:323: 18:55:01 pause worker: millrace-run-python-2 for 7s
+    chaos_test.go:323: 18:55:04 cut: millrace-api-1 from millrace-postgres-1 for 23s
+    chaos_test.go:323: 18:55:08 cut: millrace-run-python-1 from millrace-nats-1 for 8s
+    chaos_test.go:323: 18:55:11 kill api: millrace-api2-1 for 16s
+    chaos_test.go:323: 18:55:15 kill worker: millrace-run-python-1 for 24s
+    chaos_test.go:323: 18:55:21 kill worker: millrace-run-python-3 for 26s
+    chaos_test.go:323: 18:55:24 kill worker: millrace-run-python-2 for 11s
+    chaos_test.go:323: 18:55:32 kill worker: millrace-run-python-3 for 20s
+    chaos_test.go:323: 18:55:43 cut: millrace-run-python-1 from millrace-s3-1 for 23s
+    chaos_test.go:323: 18:55:53 kill postgres: millrace-postgres-1 for 18s
+    chaos_test.go:323: 18:55:59 kill worker: millrace-run-python-2 for 12s
+    chaos_test.go:323: 18:56:08 kill nats: millrace-nats-1 for 21s
+    chaos_test.go:323: 18:56:13 kill worker: millrace-run-python-1 for 17s
+    chaos_test.go:323: 18:56:21 kill postgres: millrace-postgres-1 for 9s
+    chaos_test.go:323: 18:56:24 cut failed: millrace-run-python-3 from millrace-nats-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 15s
+    chaos_test.go:323: 18:56:26 kill nats: millrace-nats-1 for 3s
+    chaos_test.go:323: 18:56:28 cut failed: millrace-api2-1 from millrace-postgres-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 6s
+    chaos_test.go:323: 18:56:33 kill postgres: millrace-postgres-1 for 23s
+    chaos_test.go:323: 18:56:36 kill postgres: millrace-postgres-1 for 27s
+    chaos_test.go:323: 18:56:47 cut failed: millrace-api-1 from millrace-postgres-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 14s
+    chaos_test.go:323: 18:56:52 kill worker: millrace-run-python-1 for 12s
+    chaos_test.go:323: 18:56:57 kill worker: millrace-run-python-3 for 8s
+    chaos_test.go:323: 18:57:08 cut: millrace-api-1 from millrace-nats-1 for 26s
+    chaos_test.go:323: 18:57:12 kill api: millrace-api2-1 for 9s
+    chaos_test.go:323: 18:57:23 kill nats: millrace-nats-1 for 19s
+    chaos_test.go:323: 18:57:32 cut failed: millrace-run-python-1 from millrace-nats-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 8s
+    chaos_test.go:323: 18:57:39 cut failed: millrace-api2-1 from millrace-nats-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 14s
+    chaos_test.go:323: 18:57:48 kill api: millrace-api2-1 for 4s
+    chaos_test.go:323: 18:57:52 cut: millrace-run-python-3 from millrace-nats-1 for 3s
+    chaos_test.go:323: 18:58:02 cut: millrace-run-python-2 from millrace-s3-1 for 6s
+    chaos_test.go:323: 18:58:06 kill api: millrace-api2-1 for 14s
+    chaos_test.go:323: 18:58:17 kill postgres: millrace-postgres-1 for 16s
+    chaos_test.go:323: 18:58:28 pause worker: millrace-run-python-2 for 20s
+    chaos_test.go:323: 18:58:33 kill worker: millrace-run-python-2 for 10s
+    chaos_test.go:323: 18:58:36 kill nats: millrace-nats-1 for 14s
+    chaos_test.go:323: 18:58:40 cut: millrace-run-python-1 from millrace-s3-1 for 25s
+    chaos_test.go:323: 18:58:43 cut failed: millrace-api-1 from millrace-nats-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 25s
+    chaos_test.go:323: 18:58:49 cut: millrace-run-python-1 from millrace-postgres-1 for 11s
+    chaos_test.go:323: 18:58:57 pause worker: millrace-run-python-2 for 14s
+    chaos_test.go:323: 18:59:01 cut: millrace-api2-1 from millrace-nats-1 for 25s
+    chaos_test.go:323: 18:59:04 cut: millrace-run-python-3 from millrace-s3-1 for 21s
+    chaos_test.go:323: 18:59:15 kill api: millrace-api-1 for 20s
+    chaos_test.go:323: 18:59:17 cut: millrace-api2-1 from millrace-postgres-1 for 13s
+    chaos_test.go:323: 18:59:21 kill postgres: millrace-postgres-1 for 10s
+    chaos_test.go:323: 18:59:24 pause worker: millrace-run-python-2 for 13s
+    chaos_test.go:323: 18:59:30 cut skipped: millrace-api-1 from millrace-nats-1 for 24s
+    chaos_test.go:323: 18:59:39 cut: millrace-api2-1 from millrace-postgres-1 for 23s
+    chaos_test.go:323: 18:59:48 kill postgres: millrace-postgres-1 for 13s
+    chaos_test.go:323: 18:59:53 cut failed: millrace-api-1 from millrace-postgres-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 25s
+    chaos_test.go:323: 18:59:59 kill nats: millrace-nats-1 for 21s
+    chaos_test.go:323: 19:00:06 kill postgres: millrace-postgres-1 for 20s
+    chaos_test.go:323: 19:00:13 cut failed: millrace-run-python-3 from millrace-postgres-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 24s
+    chaos_test.go:323: 19:00:15 cut failed: millrace-run-python-3 from millrace-nats-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 24s
+    chaos_test.go:323: 19:00:17 kill postgres: millrace-postgres-1 for 23s
+    chaos_test.go:323: 19:00:26 cut: millrace-run-python-3 from millrace-s3-1 for 26s
+    chaos_test.go:323: 19:00:36 cut: millrace-run-python-2 from millrace-postgres-1 for 6s
+    chaos_test.go:323: 19:00:48 kill postgres: millrace-postgres-1 for 9s
+    chaos_test.go:323: 19:00:56 cut failed: millrace-run-python-3 from millrace-postgres-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 5s
+    chaos_test.go:323: 19:01:06 kill worker: millrace-run-python-1 for 9s
+    chaos_test.go:323: 19:01:13 kill worker: millrace-run-python-3 for 3s
+    chaos_test.go:323: 19:01:15 kill nats: millrace-nats-1 for 20s
+    chaos_test.go:323: 19:01:24 kill worker: millrace-run-python-1 for 27s
+    chaos_test.go:323: 19:01:28 cut skipped: millrace-run-python-1 from millrace-s3-1 for 27s
+    chaos_test.go:323: 19:01:35 pause worker: millrace-run-python-3 for 10s
+    chaos_test.go:323: 19:01:40 kill worker: millrace-run-python-3 for 7s
+    chaos_test.go:323: 19:01:42 kill worker: millrace-run-python-1 for 21s
+    chaos_test.go:323: 19:01:50 cut: millrace-api-1 from millrace-nats-1 for 24s
+    chaos_test.go:323: 19:02:00 kill worker: millrace-run-python-2 for 8s
+    chaos_test.go:323: 19:02:08 kill worker: millrace-run-python-3 for 26s
+    chaos_test.go:323: 19:02:11 cut: millrace-run-python-2 from millrace-postgres-1 for 12s
+    chaos_test.go:323: 19:02:15 kill worker: millrace-run-python-3 for 13s
+    chaos_test.go:323: 19:02:22 pause worker: millrace-run-python-1 for 16s
+    chaos_test.go:323: 19:02:29 cut: millrace-run-python-3 from millrace-nats-1 for 16s
+    chaos_test.go:323: 19:02:37 kill worker: millrace-run-python-1 for 3s
+    chaos_test.go:323: 19:02:43 kill api: millrace-api2-1 for 14s
+    chaos_test.go:323: 19:02:47 cut: millrace-api-1 from millrace-nats-1 for 4s
+    chaos_test.go:323: 19:02:57 cut: millrace-run-python-2 from millrace-s3-1 for 18s
+    chaos_test.go:323: 19:03:04 kill api: millrace-api-1 for 24s
+    chaos_test.go:323: 19:03:10 cut: millrace-run-python-2 from millrace-s3-1 for 20s
+    chaos_test.go:323: 19:03:15 kill nats: millrace-nats-1 for 16s
+    chaos_test.go:323: 19:03:24 kill worker: millrace-run-python-2 for 22s
+    chaos_test.go:323: 19:03:28 kill postgres: millrace-postgres-1 for 20s
+    chaos_test.go:323: 19:03:35 kill worker: millrace-run-python-3 for 27s
+    chaos_test.go:323: 19:03:40 cut: millrace-api2-1 from millrace-nats-1 for 5s
+    chaos_test.go:323: 19:03:42 kill worker: millrace-run-python-2 for 18s
+    chaos_test.go:323: 19:03:49 cut skipped: millrace-run-python-3 from millrace-postgres-1 for 13s
+    chaos_test.go:323: 19:03:58 cut: millrace-run-python-1 from millrace-s3-1 for 21s
+    chaos_test.go:323: 19:04:08 pause worker: millrace-run-python-3 for 25s
+    chaos_test.go:323: 19:04:16 cut: millrace-run-python-3 from millrace-s3-1 for 25s
+    chaos_test.go:323: 19:04:22 pause worker: millrace-run-python-1 for 9s
+    chaos_test.go:323: 19:04:33 cut: millrace-run-python-3 from millrace-s3-1 for 22s
+    chaos_test.go:323: 19:04:40 cut: millrace-run-python-2 from millrace-postgres-1 for 24s
+    chaos_test.go:323: 19:04:43 cut: millrace-run-python-3 from millrace-s3-1 for 8s
+    chaos_test.go:323: 19:04:54 cut: millrace-run-python-2 from millrace-nats-1 for 11s
+    chaos_test.go:323: 19:04:57 kill nats: millrace-nats-1 for 9s
+    chaos_test.go:323: 19:05:04 kill nats: millrace-nats-1 for 21s
+    chaos_test.go:323: 19:05:08 kill worker: millrace-run-python-1 for 26s
+    chaos_test.go:323: 19:05:19 cut: millrace-run-python-2 from millrace-s3-1 for 12s
+    chaos_test.go:323: 19:05:26 kill worker: millrace-run-python-1 for 24s
+    chaos_test.go:323: 19:05:35 kill postgres: millrace-postgres-1 for 15s
+    chaos_test.go:323: 19:05:39 pause worker: millrace-run-python-1 for 13s
+    chaos_test.go:323: 19:05:41 kill worker: millrace-run-python-2 for 10s
+    chaos_test.go:323: 19:05:51 pause worker: millrace-run-python-1 for 25s
+    chaos_test.go:323: 19:05:53 cut: millrace-run-python-1 from millrace-postgres-1 for 16s
+    chaos_test.go:323: 19:06:01 cut: millrace-run-python-2 from millrace-postgres-1 for 7s
+    chaos_test.go:323: 19:06:04 kill api: millrace-api2-1 for 20s
+    chaos_test.go:323: 19:06:14 cut: millrace-run-python-3 from millrace-s3-1 for 22s
+    chaos_test.go:323: 19:06:17 cut: millrace-run-python-3 from millrace-s3-1 for 26s
+    chaos_test.go:323: 19:06:25 kill postgres: millrace-postgres-1 for 24s
+    chaos_test.go:323: 19:06:27 cut: millrace-run-python-3 from millrace-s3-1 for 10s
+    chaos_test.go:323: 19:06:38 cut failed: millrace-run-python-1 from millrace-postgres-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 7s
+    chaos_test.go:323: 19:06:40 kill api: millrace-api-1 for 5s
+    chaos_test.go:323: 19:06:46 kill worker: millrace-run-python-2 for 19s
+    chaos_test.go:323: 19:06:49 kill worker: millrace-run-python-3 for 14s
+    chaos_test.go:323: 19:07:00 cut skipped: millrace-run-python-3 from millrace-nats-1 for 16s
+    chaos_test.go:323: 19:07:09 kill postgres: millrace-postgres-1 for 25s
+    chaos_test.go:323: 19:07:17 cut failed: millrace-api-1 from millrace-postgres-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 12s
+    chaos_test.go:323: 19:07:25 kill worker: millrace-run-python-1 for 10s
+    chaos_test.go:323: 19:07:34 kill postgres: millrace-postgres-1 for 25s
+    chaos_test.go:323: 19:07:38 kill api: millrace-api2-1 for 13s
+    chaos_test.go:323: 19:07:48 kill worker: millrace-run-python-2 for 4s
+    chaos_test.go:323: 19:07:52 kill postgres: millrace-postgres-1 for 21s
+    chaos_test.go:323: 19:07:54 kill api: millrace-api2-1 for 20s
+    chaos_test.go:323: 19:07:59 cut skipped: millrace-run-python-1 from millrace-s3-1 for 26s
+    chaos_test.go:323: 19:08:02 kill api: millrace-api-1 for 18s
+    chaos_test.go:323: 19:08:07 kill worker: millrace-run-python-2 for 14s
+    chaos_test.go:323: 19:08:15 kill postgres: millrace-postgres-1 for 7s
+    chaos_test.go:323: 19:08:19 pause worker: millrace-run-python-3 for 20s
+    chaos_test.go:323: 19:08:29 cut: millrace-run-python-1 from millrace-postgres-1 for 13s
+    chaos_test.go:323: 19:08:34 cut: millrace-api-1 from millrace-postgres-1 for 26s
+    chaos_test.go:323: 19:08:41 kill postgres: millrace-postgres-1 for 24s
+    chaos_test.go:323: 19:08:50 cut failed: millrace-run-python-1 from millrace-postgres-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 24s
+    chaos_test.go:323: 19:08:55 kill worker: millrace-run-python-3 for 25s
+    chaos_test.go:323: 19:09:04 cut: millrace-run-python-1 from millrace-s3-1 for 19s
+    chaos_test.go:323: 19:09:13 kill nats: millrace-nats-1 for 4s
+    chaos_test.go:323: 19:09:17 cut skipped: millrace-run-python-3 from millrace-postgres-1 for 6s
+    chaos_test.go:323: 19:09:21 cut: millrace-run-python-1 from millrace-nats-1 for 13s
+    chaos_test.go:323: 19:09:31 cut: millrace-api2-1 from millrace-postgres-1 for 12s
+    chaos_test.go:323: 19:09:42 kill worker: millrace-run-python-1 for 3s
+    chaos_test.go:323: 19:09:50 kill api: millrace-api-1 for 3s
+    chaos_test.go:323: 19:09:55 cut: millrace-api-1 from millrace-nats-1 for 19s
+    chaos_test.go:323: 19:10:05 kill api: millrace-api-1 for 7s
+    chaos_test.go:323: 19:10:11 kill nats: millrace-nats-1 for 23s
+    chaos_test.go:323: 19:10:15 kill worker: millrace-run-python-2 for 25s
+    chaos_test.go:323: 19:10:18 kill worker: millrace-run-python-2 for 16s
+    chaos_test.go:323: 19:10:25 kill worker: millrace-run-python-3 for 13s
+    chaos_test.go:323: 19:10:27 kill worker: millrace-run-python-1 for 8s
+    chaos_test.go:323: 19:10:30 cut skipped: millrace-run-python-2 from millrace-postgres-1 for 21s
+    chaos_test.go:323: 19:10:40 cut: millrace-api-1 from millrace-postgres-1 for 23s
+    chaos_test.go:323: 19:10:48 kill nats: millrace-nats-1 for 7s
+    chaos_test.go:323: 19:10:57 kill worker: millrace-run-python-1 for 15s
+    chaos_test.go:323: 19:11:03 kill nats: millrace-nats-1 for 20s
+    chaos_test.go:323: 19:11:08 kill api: millrace-api-1 for 4s
+    chaos_test.go:323: 19:11:19 kill worker: millrace-run-python-2 for 19s
+    chaos_test.go:323: 19:11:27 cut: millrace-run-python-3 from millrace-nats-1 for 20s
+    chaos_test.go:323: 19:11:36 cut: millrace-run-python-3 from millrace-s3-1 for 27s
+    chaos_test.go:323: 19:11:38 cut: millrace-run-python-1 from millrace-nats-1 for 9s
+    chaos_test.go:323: 19:11:48 pause worker: millrace-run-python-2 for 13s
+    chaos_test.go:323: 19:11:55 pause worker: millrace-run-python-3 for 13s
+    chaos_test.go:323: 19:12:06 cut: millrace-api-1 from millrace-postgres-1 for 25s
+    chaos_test.go:323: 19:12:09 cut: millrace-api-1 from millrace-nats-1 for 17s
+    chaos_test.go:323: 19:12:20 cut: millrace-run-python-3 from millrace-postgres-1 for 19s
+    chaos_test.go:323: 19:12:28 kill api: millrace-api2-1 for 8s
+    chaos_test.go:323: 19:12:35 kill nats: millrace-nats-1 for 20s
+    chaos_test.go:323: 19:12:45 cut: millrace-run-python-1 from millrace-postgres-1 for 14s
+    chaos_test.go:323: 19:12:53 pause worker: millrace-run-python-1 for 7s
+    chaos_test.go:323: 19:12:59 kill worker: millrace-run-python-2 for 24s
+    chaos_test.go:323: 19:13:04 kill worker: millrace-run-python-2 for 16s
+    chaos_test.go:323: 19:13:09 kill worker: millrace-run-python-1 for 23s
+    chaos_test.go:323: 19:13:13 cut: millrace-run-python-3 from millrace-nats-1 for 15s
+    chaos_test.go:323: 19:13:23 cut: millrace-run-python-3 from millrace-postgres-1 for 26s
+    chaos_test.go:323: 19:13:33 pause worker: millrace-run-python-1 for 8s
+    chaos_test.go:323: 19:13:36 kill api: millrace-api2-1 for 27s
+    chaos_test.go:323: 19:13:45 kill worker: millrace-run-python-2 for 18s
+    chaos_test.go:323: 19:13:50 cut: millrace-run-python-1 from millrace-nats-1 for 4s
+    chaos_test.go:323: 19:13:56 kill api: millrace-api-1 for 4s
+    chaos_test.go:323: 19:14:07 cut: millrace-run-python-3 from millrace-postgres-1 for 24s
+    chaos_test.go:323: 19:14:10 kill nats: millrace-nats-1 for 20s
+    chaos_test.go:323: 19:14:18 cut: millrace-run-python-3 from millrace-s3-1 for 27s
+    chaos_test.go:323: 19:14:27 cut: millrace-run-python-3 from millrace-s3-1 for 27s
+    chaos_test.go:323: 19:14:30 cut: millrace-run-python-2 from millrace-nats-1 for 7s
+    chaos_test.go:323: 19:14:40 kill worker: millrace-run-python-1 for 7s
+    chaos_test.go:323: 19:14:48 cut: millrace-run-python-2 from millrace-postgres-1 for 4s
+    chaos_test.go:323: 19:14:59 cut: millrace-api-1 from millrace-postgres-1 for 11s
+    chaos_test.go:323: 19:15:03 kill nats: millrace-nats-1 for 13s
+    chaos_test.go:323: 19:15:05 pause worker: millrace-run-python-1 for 26s
+    chaos_test.go:323: 19:15:09 kill worker: millrace-run-python-3 for 20s
+    chaos_test.go:323: 19:15:20 cut: millrace-api-1 from millrace-postgres-1 for 25s
+    chaos_test.go:323: 19:15:31 kill postgres: millrace-postgres-1 for 4s
+    chaos_test.go:323: 19:15:41 cut: millrace-run-python-1 from millrace-nats-1 for 15s
+    chaos_test.go:323: 19:15:50 cut: millrace-run-python-1 from millrace-postgres-1 for 26s
+    chaos_test.go:323: 19:15:55 cut: millrace-run-python-2 from millrace-postgres-1 for 26s
+    chaos_test.go:323: 19:16:01 kill postgres: millrace-postgres-1 for 17s
+    chaos_test.go:323: 19:16:10 kill worker: millrace-run-python-2 for 18s
+    chaos_test.go:323: 19:16:18 cut: millrace-run-python-1 from millrace-nats-1 for 20s
+    chaos_test.go:323: 19:16:29 kill api: millrace-api-1 for 26s
+    chaos_test.go:323: 19:16:31 kill api: millrace-api-1 for 27s
+    chaos_test.go:323: 19:16:38 kill postgres: millrace-postgres-1 for 25s
+    chaos_test.go:323: 19:16:40 kill worker: millrace-run-python-3 for 24s
+    chaos_test.go:323: 19:16:50 kill api: millrace-api2-1 for 9s
+    chaos_test.go:323: 19:16:57 kill postgres: millrace-postgres-1 for 27s
+    chaos_test.go:323: 19:17:01 cut skipped: millrace-api2-1 from millrace-postgres-1 for 17s
+    chaos_test.go:323: 19:17:03 cut skipped: millrace-api-1 from millrace-nats-1 for 8s
+    chaos_test.go:323: 19:17:10 cut: millrace-api-1 from millrace-nats-1 for 9s
+    chaos_test.go:323: 19:17:15 pause worker: millrace-run-python-2 for 27s
+    chaos_test.go:323: 19:17:18 cut: millrace-run-python-3 from millrace-nats-1 for 18s
+    chaos_test.go:323: 19:17:26 kill worker: millrace-run-python-2 for 26s
+    chaos_test.go:323: 19:17:31 kill postgres: millrace-postgres-1 for 7s
+    chaos_test.go:323: 19:17:35 kill worker: millrace-run-python-3 for 14s
+    chaos_test.go:323: 19:17:44 kill worker: millrace-run-python-3 for 15s
+    chaos_test.go:323: 19:17:52 kill api: millrace-api-1 for 26s
+    chaos_test.go:323: 19:17:54 cut skipped: millrace-api-1 from millrace-nats-1 for 18s
+    chaos_test.go:323: 19:18:02 kill worker: millrace-run-python-3 for 18s
+    chaos_test.go:323: 19:18:12 kill nats: millrace-nats-1 for 4s
+    chaos_test.go:323: 19:18:22 cut: millrace-run-python-1 from millrace-nats-1 for 26s
+    chaos_test.go:323: 19:18:29 cut: millrace-api-1 from millrace-nats-1 for 15s
+    chaos_test.go:323: 19:18:35 cut: millrace-run-python-1 from millrace-postgres-1 for 25s
+    chaos_test.go:323: 19:18:42 cut: millrace-api-1 from millrace-nats-1 for 4s
+    chaos_test.go:323: 19:18:50 cut: millrace-run-python-2 from millrace-postgres-1 for 18s
+    chaos_test.go:323: 19:18:58 kill api: millrace-api2-1 for 27s
+    chaos_test.go:323: 19:19:02 cut: millrace-run-python-3 from millrace-nats-1 for 26s
+    chaos_test.go:323: 19:19:10 kill worker: millrace-run-python-3 for 4s
+    chaos_test.go:323: 19:19:14 kill api: millrace-api-1 for 24s
+    chaos_test.go:323: 19:19:20 kill worker: millrace-run-python-3 for 9s
+    chaos_test.go:323: 19:19:23 cut: millrace-run-python-2 from millrace-nats-1 for 15s
+    chaos_test.go:323: 19:19:33 kill postgres: millrace-postgres-1 for 21s
+    chaos_test.go:323: 19:19:42 kill api: millrace-api2-1 for 21s
+    chaos_test.go:323: 19:19:53 pause worker: millrace-run-python-1 for 27s
+    chaos_test.go:323: 19:20:02 kill postgres: millrace-postgres-1 for 23s
+    chaos_test.go:323: 19:20:10 pause worker: millrace-run-python-1 for 23s
+    chaos_test.go:323: 19:20:16 kill api: millrace-api2-1 for 11s
+    chaos_test.go:323: 19:20:27 cut skipped: millrace-api2-1 from millrace-postgres-1 for 18s
+    chaos_test.go:323: 19:20:30 kill api: millrace-api2-1 for 9s
+    chaos_test.go:323: 19:20:38 kill worker: millrace-run-python-1 for 14s
+    chaos_test.go:323: 19:20:42 kill postgres: millrace-postgres-1 for 24s
+    chaos_test.go:323: 19:20:45 pause worker: millrace-run-python-3 for 21s
+    chaos_test.go:323: 19:20:54 cut: millrace-api2-1 from millrace-nats-1 for 8s
+    chaos_test.go:323: 19:20:59 cut: millrace-run-python-2 from millrace-s3-1 for 19s
+    chaos_test.go:323: 19:21:05 kill worker: millrace-run-python-3 for 22s
+    chaos_test.go:323: 19:21:12 kill postgres: millrace-postgres-1 for 17s
+    chaos_test.go:323: 19:21:19 cut skipped: millrace-run-python-3 from millrace-s3-1 for 26s
+    chaos_test.go:323: 19:21:21 cut failed: millrace-api-1 from millrace-postgres-1: exit status 2: iptables v1.8.11 (nf_tables): host/network `invalid IP' not found
+        Try `iptables -h' or 'iptables --help' for more information.
+         for 20s
+    chaos_test.go:323: 19:21:30 kill worker: millrace-run-python-1 for 19s
+    chaos_test.go:323: 19:21:34 cut: millrace-api2-1 from millrace-nats-1 for 18s
+    chaos_test.go:323: 19:21:44 kill worker: millrace-run-python-3 for 25s
+    chaos_test.go:323: 19:21:53 kill nats: millrace-nats-1 for 27s
+    chaos_test.go:323: 19:21:55 kill api: millrace-api2-1 for 4s
+    chaos_test.go:323: 19:22:04 kill worker: millrace-run-python-1 for 25s
+    chaos_test.go:323: 19:22:15 kill worker: millrace-run-python-3 for 7s
+    chaos_test.go:323: 19:22:18 cut skipped: millrace-run-python-1 from millrace-nats-1 for 6s
+    chaos_test.go:323: 19:22:21 kill postgres: millrace-postgres-1 for 6s
+    chaos_test.go:323: 19:22:29 cut skipped: millrace-run-python-1 from millrace-s3-1 for 6s
+    chaos_test.go:323: 19:22:33 kill api: millrace-api2-1 for 21s
+    chaos_test.go:323: 19:22:44 kill worker: millrace-run-python-3 for 9s
+    chaos_test.go:323: 19:22:54 kill postgres: millrace-postgres-1 for 22s
+    chaos_test.go:323: 19:23:01 cut: millrace-api-1 from millrace-nats-1 for 13s
+    chaos_test.go:323: 19:23:10 pause worker: millrace-run-python-1 for 8s
+    chaos_test.go:323: 19:23:20 cut: millrace-api-1 from millrace-nats-1 for 24s
+    chaos_test.go:323: 19:23:24 cut: millrace-api2-1 from millrace-postgres-1 for 7s
+    chaos_test.go:356: faults: map[cut:81 cut failed:14 cut skipped:14 kill api:29 kill nats:20 kill postgres:30 kill worker:61 pause worker:22]
+    chaos_test.go:357: accepted: 2033 jobs and 185 runs
+    chaos_test.go:358: jobs by end and attempts:
+        succeeded|1|2196
+        succeeded|2|174
+        succeeded|3|27
+        succeeded|4|6
+    chaos_test.go:410: 2033 of 2033 accepted jobs succeeded
+--- PASS: TestPromisesHoldUnderFaults (1829.63s)
+PASS
+ok  	github.com/tranlynhathao/millrace/test/chaos	1829.632s
