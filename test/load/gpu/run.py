@@ -99,7 +99,7 @@ def start(name, command, env=None):
                             stderr=subprocess.STDOUT)
 
 
-def wait_for(url):
+def wait_for(url, log):
     for _ in range(200):
         try:
             urllib.request.urlopen(url, timeout=5).close()
@@ -108,7 +108,8 @@ def wait_for(url):
             return
         except OSError:
             time.sleep(0.3)
-    raise SystemExit(f"nothing answers at {url}")
+    with open(f"{ROOT}/{log}.log") as f:
+        raise SystemExit(f"nothing answers at {url}:\n{f.read()[-3000:]}")
 
 
 def sql(query):
@@ -116,16 +117,18 @@ def sql(query):
 
 
 def services():
+    for folder in ("s3", "nats", "work"):
+        os.makedirs(f"{ROOT}/{folder}", exist_ok=True)
     sh("service postgresql start")
     sh("su postgres -c \"psql -c \\\"CREATE USER millrace PASSWORD 'millrace'\\\" -c 'CREATE DATABASE millrace OWNER millrace'\"")
     start("nats", ["./nats-server", "-js", "-sd", f"{ROOT}/nats"])
-    start("s3", ["./weed", "server", f"-dir={ROOT}/s3", "-s3", f"-s3.config={ROOT}/s3.json", "-master.volumeSizeLimitMB=256"])
-    wait_for("http://127.0.0.1:8333/")
+    start("s3", ["./weed", "server", f"-dir={ROOT}/s3", "-s3", "-s3.port=8933", "-master.port=9933", "-volume.port=8934", "-filer.port=8935", f"-s3.config={ROOT}/s3.json", "-master.volumeSizeLimitMB=256"])
+    wait_for("http://127.0.0.1:8933/", "s3")
     time.sleep(8)  # the object store's volume servers register after the gateway listens
 
 
 ENV = {"DATABASE_URL": "postgres://millrace:millrace@127.0.0.1:5432/millrace", "NATS_URL": "nats://127.0.0.1:4222",
-       "S3_ENDPOINT": "127.0.0.1:8333", "S3_ACCESS_KEY": "millrace-dev", "S3_SECRET_KEY": "millrace-dev-secret"}
+       "S3_ENDPOINT": "127.0.0.1:8933", "S3_ACCESS_KEY": "millrace-dev", "S3_SECRET_KEY": "millrace-dev-secret"}
 # CUDA's libraries as pip installs them, where onnxruntime in a tool will find them.
 ENV["LD_LIBRARY_PATH"] = ":".join(glob.glob(sysconfig.get_paths()["purelib"] + "/nvidia/*/lib") + [os.environ.get("LD_LIBRARY_PATH", "")])
 PROVIDER = ("import onnxruntime as o; print(o.InferenceSession('/model/model.onnx', "
@@ -156,7 +159,7 @@ def manifest(tool, revision, batch):
 
 
 def measure(client, tool, device, revision, batch, inputs, jobs):
-    env = {**ENV, "TOOL": manifest(tool, revision, batch), "WORK_DIR": f"{ROOT}/work", "METRICS_ADDR": "127.0.0.1:9191"}
+    env = {**ENV, "TOOL": manifest(tool, revision, batch), "WORK_DIR": f"{ROOT}/work", "METRICS_ADDR": "127.0.0.1:8938"}
     if device == "cpu":
         env["CUDA_VISIBLE_DEVICES"] = ""
     worker = f"{ROOT}/{tool}-image/usr/local/bin/worker"
@@ -188,12 +191,13 @@ def main():
     digests = setup()
     services()
     api = start("api", [f"{ROOT}/api-image/api"], {**ENV, "BOOTSTRAP_API_KEY": "measure-key", "RATE_PER_SECOND": "100000",
-                                                   "S3_PUBLIC_ENDPOINT": "127.0.0.1:8333"})
-    wait_for("http://127.0.0.1:8080/healthz")
+                                                   "S3_PUBLIC_ENDPOINT": "127.0.0.1:8933",
+                                                   "HTTP_ADDR": "127.0.0.1:8936", "METRICS_ADDR": "127.0.0.1:8937"})
+    wait_for("http://127.0.0.1:8936/healthz", "api")
     sys.path.insert(0, ROOT)
     from millrace_client import Client
 
-    client = Client("http://127.0.0.1:8080", "measure-key")
+    client = Client("http://127.0.0.1:8936", "measure-key")
     text = f"{ROOT}/mill.txt"
     with open(text, "wb") as f:
         f.write(source("test/data/mill.txt"))
