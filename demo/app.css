@@ -327,6 +327,125 @@ select {
   --of: repeating-linear-gradient(90deg, var(--dead) 0 6px, transparent 6px 9px);
 }
 
+.turns {
+  margin-top: 2.5rem;
+}
+.turns > p {
+  max-width: 70ch;
+  margin-top: 0.5rem;
+  color: var(--muted);
+}
+#queues {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+  margin-top: 1.25rem;
+}
+#queues figure {
+  padding: clamp(0.75rem, 2vw, 1.25rem);
+  border-radius: 10px;
+  background: var(--panel);
+}
+#queues figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 1rem;
+  min-height: 3.5rem;
+}
+#queues .clock {
+  font-size: 1.375rem;
+  font-weight: 700;
+  color: var(--database);
+  font-variant-numeric: tabular-nums;
+}
+#queues .clock.over {
+  color: var(--ink);
+}
+#queues .grid {
+  margin-block: 0.75rem;
+}
+#queues .grid svg {
+  width: 100%;
+  height: auto;
+}
+#queues .done-of {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+#queues rect.a {
+  stroke: var(--control);
+  stroke-width: 1;
+}
+#queues rect.a.waiting {
+  fill: none;
+}
+#queues rect.a.running {
+  fill: var(--queue);
+  stroke: var(--queue);
+}
+#queues rect.a.done {
+  fill: var(--control);
+}
+#queues rect.b {
+  stroke: var(--database);
+  stroke-width: 2.5;
+  fill: none;
+}
+#queues rect.b.running,
+#queues rect.b.done {
+  fill: var(--database);
+}
+#fair-time {
+  flex: 1;
+  min-width: 0;
+  height: 2.75rem;
+  margin: 0;
+  cursor: pointer;
+}
+#fair-clock {
+  min-width: 6ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.key li.ahead::before,
+.key li.running::before,
+.key li.finished::before,
+.key li.b::before {
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1.5px var(--of);
+  background: none;
+}
+.key li.ahead {
+  --of: var(--control);
+}
+.key li.running::before {
+  background: var(--queue);
+}
+.key li.running {
+  --of: var(--queue);
+}
+.key li.finished::before {
+  background: var(--control);
+}
+.key li.finished {
+  --of: var(--control);
+}
+.key li.b::before {
+  background: var(--database);
+}
+.key li.b {
+  --of: var(--database);
+}
+#fair-source {
+  margin-top: 0.75rem;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
 .pipeline {
   margin-top: 2.5rem;
   padding: clamp(1rem, 2.5vw, 1.75rem);
@@ -532,6 +651,9 @@ footer {
   .job figure {
     order: -1;
   }
+  #queues {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 @media (max-width: 36rem) {
   h1 {
@@ -555,7 +677,8 @@ footer {
   .controls {
     flex-wrap: wrap;
   }
-  #time {
+  #time,
+  #fair-time {
     flex-basis: calc(100% - 4rem);
   }
   #clock {

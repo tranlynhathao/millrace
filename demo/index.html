@@ -10,6 +10,7 @@
     <script type="module" src="app.js"></script>
     <script type="module" src="scene.js"></script>
     <script type="module" src="pipeline.js"></script>
+    <script type="module" src="fair.js"></script>
   </head>
   <body>
     <header>
@@ -60,6 +61,40 @@
           <img id="panorama" alt="">
           <figcaption><span class="photos" id="photos"></span><span id="caption"></span></figcaption>
         </figure>
+      </section>
+
+      <section class="turns" aria-labelledby="waited">
+        <h2 id="waited">Loading the two queues</h2>
+        <p>
+          Team A asks for 200 panoramas, then team B asks for one. Projects take turns at the workers, so B does not
+          wait for A's queue to empty.
+        </p>
+        <div id="queues">
+          <figure data-queue="before">
+            <figcaption><b>In order of arrival (before)</b><span class="clock"></span></figcaption>
+            <div class="grid"></div>
+            <p class="done-of"></p>
+          </figure>
+          <figure data-queue="after">
+            <figcaption><b>In turns (now)</b><span class="clock"></span></figcaption>
+            <div class="grid"></div>
+            <p class="done-of"></p>
+          </figure>
+        </div>
+        <div class="controls">
+          <button type="button" id="fair-play" aria-label="Play">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path class="go" d="M7 4v16l13-8z" /><path class="stop" d="M7 5v14M17 5v14" /></svg>
+          </button>
+          <input type="range" id="fair-time" min="0" step="10" value="0" aria-label="Time since team B asked">
+          <output id="fair-clock" for="fair-time"></output>
+        </div>
+        <ul class="key">
+          <li class="ahead">team A, waiting</li>
+          <li class="running">being stitched</li>
+          <li class="finished">done</li>
+          <li class="b">team B's job</li>
+        </ul>
+        <p id="fair-source"></p>
       </section>
 
       <section class="pipeline" aria-labelledby="steps">
