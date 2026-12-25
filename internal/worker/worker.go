@@ -92,8 +92,9 @@ func (w *Worker) Run(ctx context.Context) error {
 	return <-failures // nil when there was none
 }
 
-// slot runs one job at a time. It fetches one message at a time too: more
-// than it can run would start their AckWait clocks while they sit in memory.
+// slot runs one job at a time, or one batch of a tool that takes several. It
+// fetches no more messages than it can run at once: others would start their
+// AckWait clocks while they sit in memory.
 func (w *Worker) slot(stop, jobCtx context.Context, cons jetstream.Consumer) error {
 	runner := w.Tool.Runner()
 	defer runner.Close()
@@ -116,7 +117,7 @@ func (w *Worker) slot(stop, jobCtx context.Context, cons jetstream.Consumer) err
 			continue
 		}
 		for msg := range batch.Messages() {
-			w.handle(jobCtx, runner, msg)
+			w.handle(stop, jobCtx, cons, runner, msg)
 		}
 		if err := batch.Error(); err != nil && !errors.Is(err, jetstream.ErrNoMessages) && stop.Err() == nil {
 			w.Log.Warn("fetch batch", "err", err)
@@ -139,12 +140,72 @@ func (w *Worker) ready(ctx context.Context, runner tool.Runner) error {
 	return nil
 }
 
-func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.Msg) {
+// attempt is one job this worker holds the claim of.
+type attempt struct {
+	job  jobs.Job
+	msg  jetstream.Msg
+	log  *slog.Logger
+	span trace.Span
+	out  *jobLog
+
+	ctx     context.Context // the job's trace; ends when the worker gives up
+	run     context.Context // ends also when the lease is lost
+	cancel  context.CancelFunc
+	lost    atomic.Bool
+	alive   sync.WaitGroup // the heartbeat and the log's writer
+	outcome string
+
+	dir     string
+	took    map[string]int64
+	request tool.Request
+	done    store.Done
+	ready   bool // the result is there without a run
+	err     error
+}
+
+// handle claims a job for a message and runs it. A tool that takes batches
+// first gets what else is waiting, up to its size. A job that was tried before
+// runs on its own, so that one that brings its program down does not take its
+// neighbours with it again.
+func (w *Worker) handle(stop, ctx context.Context, cons jetstream.Consumer, runner tool.Runner, msg jetstream.Msg) {
+	first := w.claim(ctx, msg)
+	if first == nil {
+		return
+	}
+	together, alone := []*attempt{first}, []*attempt(nil)
+	if b := w.Tool.Run.Batch; b != nil && first.job.Attempts == 1 && stop.Err() == nil {
+		wait := time.Duration(b.Wait)
+		if wait == 0 {
+			wait = 10 * time.Millisecond
+		}
+		more, err := cons.Fetch(b.Max-1, jetstream.FetchMaxWait(wait))
+		if err != nil {
+			w.Log.Warn("fetch more", "err", err)
+		} else {
+			for msg := range more.Messages() {
+				switch a := w.claim(ctx, msg); {
+				case a == nil:
+				case a.job.Attempts > 1:
+					alone = append(alone, a)
+				default:
+					together = append(together, a)
+				}
+			}
+		}
+	}
+	w.work(ctx, runner, together)
+	for _, a := range alone {
+		w.work(ctx, runner, []*attempt{a})
+	}
+}
+
+// claim takes the job whose turn it is, and keeps its lease until finish.
+func (w *Worker) claim(ctx context.Context, msg jetstream.Msg) *attempt {
 	var m jobs.Message
 	if err := json.Unmarshal(msg.Data(), &m); err != nil {
 		w.Log.Error("unreadable message: dropping it", "err", err)
 		_ = msg.Term()
-		return
+		return nil
 	}
 	// The message stands for a job that waits, not for the one that will run:
 	// the projects take turns.
@@ -153,13 +214,13 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 	case err != nil:
 		w.Log.Warn("claim", "err", err)
 		_ = msg.NakWithDelay(5 * time.Second)
-		return
+		return nil
 	case !claimed && wait == 0:
 		_ = msg.Ack() // no job of the tool is left: one message too many
-		return
+		return nil
 	case !claimed:
 		_ = msg.NakWithDelay(wait) // held back by a lease, a pause or a limit
-		return
+		return nil
 	}
 	// The trace goes on from the message when it is the job's own.
 	parent := obs.ExtractMessage(ctx, msg.Headers())
@@ -167,63 +228,91 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		parent = obs.Extract(ctx, job.Trace)
 	}
 	ctx, span := obs.Tracer.Start(parent, "attempt", trace.WithSpanKind(trace.SpanKindConsumer),
-		trace.WithAttributes(attribute.String("job.id", job.ID.String()), attribute.String("worker.id", w.ID)))
-	outcome := "not claimed"
-	defer func() {
-		span.SetAttributes(attribute.String("job.outcome", outcome))
-		span.End()
-	}()
+		trace.WithAttributes(attribute.String("job.id", job.ID.String()), attribute.String("worker.id", w.ID),
+			attribute.Int("job.attempt", job.Attempts), attribute.Int64("job.epoch", job.Epoch)))
 	log := w.Log.With("job_id", job.ID)
 	if id := span.SpanContext().TraceID(); id.IsValid() {
 		log = log.With("trace_id", id.String())
 	}
 	log = log.With("attempt", job.Attempts)
-	span.SetAttributes(attribute.Int("job.attempt", job.Attempts), attribute.Int64("job.epoch", job.Epoch))
 	log.Info("claimed", "epoch", job.Epoch)
-	count := func(result string) {
-		outcome = result
-		obs.JobsFinished.WithLabelValues(w.Tool.Name, result).Inc()
-	}
+	a := &attempt{job: job, msg: msg, log: log, span: span, ctx: ctx, outcome: "not claimed",
+		dir: w.dir(job), took: map[string]int64{}}
 	if job.Attempts > job.MaxAttempts {
 		// Earlier attempts never reported: each one killed its worker.
 		if w.bury(ctx, log, msg, job) {
-			count("dead")
+			w.count(a, "dead")
 		}
-		return
+		w.close(a)
+		return nil
 	}
 	if job.Attempts == 1 && job.StartedAt != nil {
 		obs.JobStage.WithLabelValues(w.Tool.Name, "queue").Observe(job.StartedAt.Sub(job.CreatedAt).Seconds())
 	}
 
 	obs.WorkerBusy.WithLabelValues(w.Tool.Name).Inc()
-	defer obs.WorkerBusy.WithLabelValues(w.Tool.Name).Dec()
-	runCtx, cancelRun := context.WithCancel(ctx)
-	var lost atomic.Bool
-	heartbeatDone := make(chan struct{})
-	go func() {
-		defer close(heartbeatDone)
-		w.heartbeat(runCtx, cancelRun, &lost, msg, job)
-	}()
-	out := w.jobLog(log, job.ID, job.Epoch, w.dir(job))
+	a.run, a.cancel = context.WithCancel(ctx)
+	a.alive.Go(func() { w.heartbeat(a.run, a.cancel, &a.lost, msg, job) })
+	a.out = w.jobLog(log, job.ID, job.Epoch, a.dir)
 	// Written with whatever follows: within half a second, or with the outcome of
 	// a job that is done sooner.
-	out.note("attempt %d on %s", job.Attempts, w.ID)
-	followDone := make(chan struct{})
-	go func() {
-		defer close(followDone)
-		out.follow(runCtx)
+	a.out.note("attempt %d on %s", job.Attempts, w.ID)
+	a.alive.Go(func() { a.out.follow(a.run) })
+	return a
+}
+
+func (w *Worker) count(a *attempt, result string) {
+	a.outcome = result
+	obs.JobsFinished.WithLabelValues(w.Tool.Name, result).Inc()
+}
+
+func (w *Worker) close(a *attempt) {
+	a.span.SetAttributes(attribute.String("job.outcome", a.outcome))
+	a.span.End()
+}
+
+// work brings claimed jobs to their ends: their files down, the tool over all
+// of them at once, their results up, and each outcome recorded on its own.
+func (w *Worker) work(ctx context.Context, runner tool.Runner, attempts []*attempt) {
+	defer func() {
+		for _, a := range attempts {
+			os.RemoveAll(a.dir)
+			obs.WorkerBusy.WithLabelValues(w.Tool.Name).Dec()
+		}
 	}()
-	done, runErr := w.execute(runCtx, log, runner, job, out)
-	cancelRun()
-	<-heartbeatDone
-	<-followDone
+	_ = each(len(attempts), func(i int) error {
+		attempts[i].err = w.prepare(attempts[i])
+		return nil
+	})
+	var due []*attempt
+	for _, a := range attempts {
+		if a.err == nil && !a.ready && !a.lost.Load() {
+			due = append(due, a)
+		}
+	}
+	if len(due) > 0 {
+		w.execute(ctx, runner, due)
+	}
+	_ = each(len(attempts), func(i int) error {
+		w.finish(ctx, attempts[i])
+		return nil
+	})
+}
+
+// finish records what came of an attempt and answers its message.
+func (w *Worker) finish(ctx context.Context, a *attempt) {
+	defer w.close(a)
+	a.cancel()
+	a.alive.Wait()
+	job, msg, log, out, done, runErr := a.job, a.msg, a.log, a.out, a.done, a.err
+	count := func(result string) { w.count(a, result) }
 
 	// Outcomes are written even when the worker is stopping.
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	finish, cancel := context.WithTimeout(context.WithoutCancel(a.ctx), 10*time.Second)
 	defer cancel()
 	var failure *tool.Error
 	switch {
-	case lost.Load():
+	case a.lost.Load():
 	case ctx.Err() != nil:
 		out.note("handed back unfinished: the worker is stopping")
 	case runErr == nil && done.CachedFrom != nil:
@@ -244,14 +333,14 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 	// The last lines go with the outcome, so that a finished job's log is whole;
 	// without an outcome to record, on their own.
 	var last *store.Tail
-	if lost.Load() || ctx.Err() != nil {
+	if a.lost.Load() || ctx.Err() != nil {
 		out.end(finish)
 	} else {
 		last = out.take()
 	}
 	failure = nil
 	switch {
-	case lost.Load():
+	case a.lost.Load():
 		log.Warn("lease lost: another worker took the job over")
 		count("lost")
 	case ctx.Err() != nil:
@@ -360,31 +449,26 @@ func (w *Worker) dir(job jobs.Job) string {
 	return filepath.Join(w.WorkDir, fmt.Sprintf("%s-%d", job.ID, job.Epoch))
 }
 
-// execute downloads the inputs, runs the tool and uploads what it made, unless
-// the same work was done before and the job may use that.
-func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runner, job jobs.Job,
-	out *jobLog) (store.Done, error) {
-	var none store.Done
+// prepare downloads an attempt's inputs, and takes an earlier result when the
+// same work was done before and the job may use that.
+func (w *Worker) prepare(a *attempt) error {
+	job := a.job
 	// The job may have been accepted for another revision of the tool.
 	params, err := w.Tool.CheckParams(job.Params)
 	if err == nil {
 		err = w.Tool.CheckInputs(len(job.Inputs))
 	}
 	if err != nil {
-		return none, &tool.Error{Final: true, Kind: "invalid_job", Message: err.Error()}
+		return &tool.Error{Final: true, Kind: "invalid_job", Message: err.Error()}
 	}
-	dir := w.dir(job)
-	request := tool.Request{Params: params, Inputs: make([]string, len(job.Inputs)), Out: filepath.Join(dir, "out"),
-		Say: out.say, Progress: out.advance}
-	if err := os.MkdirAll(request.Out, 0o700); err != nil {
-		return none, err
+	a.request = tool.Request{Params: params, Inputs: make([]string, len(job.Inputs)), Out: filepath.Join(a.dir, "out"),
+		Say: a.out.say, Progress: a.out.advance}
+	if err := os.MkdirAll(a.request.Out, 0o700); err != nil {
+		return err
 	}
-	defer os.RemoveAll(dir)
-
-	took := map[string]int64{}
-	downloadCtx, done := w.stage(ctx, "download", took)
+	downloadCtx, done := w.stage(a.run, "download", a.took)
 	err = each(len(job.Inputs), func(i int) error {
-		path := filepath.Join(dir, fmt.Sprintf("in-%d", i))
+		path := filepath.Join(a.dir, fmt.Sprintf("in-%d", i))
 		if err := w.Blob.Download(downloadCtx, job.Inputs[i], path); errors.Is(err, blob.ErrNotFound) {
 			return &tool.Error{Final: true, Kind: "input_missing", Message: fmt.Sprintf("file %d no longer exists", i+1)}
 		} else if err != nil {
@@ -398,51 +482,99 @@ func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runn
 		if err != nil {
 			return err
 		}
-		request.Inputs[i] = path + ending
-		return os.Rename(path, request.Inputs[i])
+		a.request.Inputs[i] = path + ending
+		return os.Rename(path, a.request.Inputs[i])
 	})
 	done(err)
 	if err != nil {
-		return none, err
+		return err
 	}
 
-	key, err := w.cacheKey(params, request.Inputs)
+	key, err := w.cacheKey(params, a.request.Inputs)
 	if err != nil {
-		return none, err
+		return err
 	}
+	a.done.CacheKey = key
 	if job.Cache && key != nil {
-		if hit, ok := w.cached(ctx, log, job.Project, key); ok {
-			return store.Done{Result: hit.Result, Outputs: hit.Outputs, CacheKey: key, CachedFrom: &hit.Job}, nil
+		if hit, ok := w.cached(a.run, a.log, job.Project, key); ok {
+			a.done, a.ready = store.Done{Result: hit.Result, Outputs: hit.Outputs, CacheKey: key, CachedFrom: &hit.Job}, true
 		}
 	}
 
-	runCtx, done := w.stage(ctx, "run", took)
-	if job.Timeout > 0 {
-		var cancel context.CancelFunc
-		runCtx, cancel = context.WithTimeout(runCtx, job.Timeout)
-		defer cancel()
-	}
-	result, err := runner.Run(runCtx, request)
-	// The step's own time ran out, not the worker's: that is a timeout.
-	if err != nil && ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
-		err = &tool.Error{Kind: "timeout", Message: fmt.Sprintf("ran longer than %s", job.Timeout)}
-	}
-	done(err)
-	if err != nil {
-		return none, err
-	}
+	return nil
+}
 
-	uploadCtx, done := w.stage(ctx, "upload", took)
+// batcher is a runner that can take several jobs at once.
+type batcher interface {
+	RunBatch(ctx context.Context, batch []tool.Request) []tool.Outcome
+}
+
+// execute runs the tool over the attempts and uploads what it made. One that
+// loses its lease on the way does not stop the others; the run is cut short
+// only when nobody is left to want it.
+func (w *Worker) execute(ctx context.Context, runner tool.Runner, due []*attempt) {
+	run, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wanted atomic.Int32
+	wanted.Store(int32(len(due)))
+	var timeout time.Duration
+	requests := make([]tool.Request, len(due))
+	ran := make([]func(error), len(due))
+	for i, a := range due {
+		defer context.AfterFunc(a.run, func() {
+			if wanted.Add(-1) == 0 {
+				cancel()
+			}
+		})()
+		requests[i] = a.request
+		_, ran[i] = w.stage(a.run, "run", a.took)
+		if a.job.Timeout > 0 && (timeout == 0 || a.job.Timeout < timeout) {
+			timeout = a.job.Timeout
+		}
+	}
+	if timeout > 0 {
+		var stop context.CancelFunc
+		run, stop = context.WithTimeout(run, timeout)
+		defer stop()
+	}
+	var outcomes []tool.Outcome
+	if b, ok := runner.(batcher); ok && w.Tool.Run.Batch != nil {
+		obs.BatchSize.WithLabelValues(w.Tool.Name).Observe(float64(len(due)))
+		outcomes = b.RunBatch(run, requests)
+	} else {
+		result, err := runner.Run(run, requests[0])
+		outcomes = []tool.Outcome{{Result: result, Err: err}}
+	}
+	// The step's own time ran out, not the worker's: that is a timeout.
+	late := ctx.Err() == nil && errors.Is(run.Err(), context.DeadlineExceeded)
+	for i, a := range due {
+		a.done.Result, a.err = outcomes[i].Result, outcomes[i].Err
+		if a.err != nil && late {
+			a.err = &tool.Error{Kind: "timeout", Message: fmt.Sprintf("ran longer than %s", timeout)}
+		}
+		ran[i](a.err)
+	}
+	_ = each(len(due), func(i int) error {
+		if a := due[i]; a.err == nil && !a.lost.Load() {
+			a.err = w.upload(a)
+		}
+		return nil
+	})
+}
+
+// upload stores what the tool made for an attempt.
+func (w *Worker) upload(a *attempt) error {
+	uploadCtx, done := w.stage(a.run, "upload", a.took)
 	outputs := make([]jobs.Output, len(w.Tool.Outputs))
-	err = each(len(outputs), func(i int) error {
+	err := each(len(outputs), func(i int) error {
 		o := w.Tool.Outputs[i]
-		path := filepath.Join(request.Out, o.Name)
+		path := filepath.Join(a.request.Out, o.Name)
 		info, err := os.Lstat(path) // a link could lead to a file that is not the job's
 		if err != nil || !info.Mode().IsRegular() {
 			return &tool.Error{Kind: "tool_error", Message: "the tool did not write " + o.Name}
 		}
 		outputs[i] = jobs.Output{Name: o.Name, Type: o.Type, Bytes: info.Size(),
-			Key: fmt.Sprintf("results/%s/%d/%s", job.ID, job.Epoch, o.Name)}
+			Key: fmt.Sprintf("results/%s/%d/%s", a.job.ID, a.job.Epoch, o.Name)}
 		if err := w.Blob.Upload(uploadCtx, outputs[i].Key, path, o.Type); err != nil {
 			return fmt.Errorf("upload: %w", err)
 		}
@@ -450,10 +582,11 @@ func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runn
 	})
 	done(err)
 	if err != nil {
-		return none, err
+		return err
 	}
-	log.Info("executed", "ms", took)
-	return store.Done{Result: result, Outputs: outputs, CacheKey: key}, nil
+	a.log.Info("executed", "ms", a.took)
+	a.done.Outputs = outputs
+	return nil
 }
 
 // cacheKey says what a result is of: the tool and its revision, the parameters

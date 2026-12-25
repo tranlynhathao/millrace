@@ -16,6 +16,7 @@ func TestTextTools(t *testing.T) {
 	for _, c := range []struct{ tool, file, output, says string }{
 		{"pdf-text", "mill.pdf", "text.txt", "a mill race carries water to the wheel"},
 		{"transcribe", "jfk.wav", "transcript.txt", "ask not what your country can do for you"},
+		{"embed", "mill.txt", "embedding.json", `"dimensions": 384`},
 	} {
 		t.Run(c.tool, func(t *testing.T) {
 			t.Parallel()

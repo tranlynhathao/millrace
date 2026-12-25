@@ -230,6 +230,9 @@ type server struct {
 }
 
 type reply struct {
+	// Job says which of a batch a line is about, and Results answers them all.
+	Job      int             `json:"job"`
+	Results  []reply         `json:"results"`
 	Ready    bool            `json:"ready"`
 	Log      *string         `json:"log"`
 	Progress *float64        `json:"progress"`
@@ -312,43 +315,93 @@ func (s *server) answer(ctx context.Context) (reply, error) {
 	}
 }
 
+// Outcome is what came of one job of a batch: a result, or an *Error.
+type Outcome struct {
+	Result json.RawMessage
+	Err    error
+}
+
 func (s *server) Run(ctx context.Context, r Request) (json.RawMessage, error) {
+	if s.tool.Run.Batch != nil { // such a program is always given a batch
+		o := s.RunBatch(ctx, []Request{r})[0]
+		return o.Result, o.Err
+	}
+	line, _ := json.Marshal(r) // strings and checked JSON
+	got, err := s.ask(ctx, line, []Request{r}, func(got reply) bool { return got.Result != nil || got.Error != nil })
+	if err != nil {
+		return nil, err
+	}
+	o := outcome(got)
+	return o.Result, o.Err
+}
+
+// RunBatch gives a program that declares batch several jobs as one line,
+// {"batch": [...]}. What it says on the way names a job by its place,
+// {"job": 1, "log": "..."}, and it answers {"results": [...]}, one for each.
+// An answer that cannot be had fails them all, none of them for good.
+func (s *server) RunBatch(ctx context.Context, batch []Request) []Outcome {
+	out := make([]Outcome, len(batch))
+	line, _ := json.Marshal(map[string][]Request{"batch": batch})
+	got, err := s.ask(ctx, line, batch, func(got reply) bool { return got.Results != nil })
+	if err == nil && len(got.Results) != len(batch) {
+		s.Close()
+		err = &Error{Kind: "tool_error", Message: fmt.Sprintf("%d results for %d jobs", len(got.Results), len(batch))}
+	}
+	for i := range out {
+		if err != nil {
+			out[i].Err = err
+			continue
+		}
+		out[i] = outcome(got.Results[i])
+	}
+	return out
+}
+
+// ask writes a line and reads until the answer, passing on what is said about
+// each job meanwhile.
+func (s *server) ask(ctx context.Context, line []byte, about []Request, answered func(reply) bool) (reply, error) {
 	if err := s.Ready(ctx); err != nil {
-		return nil, &Error{Kind: "tool_error", Message: err.Error()}
+		return reply{}, &Error{Kind: "tool_error", Message: err.Error()}
 	}
 	limited, cancel := context.WithTimeout(ctx, time.Duration(s.tool.Run.Timeout))
 	defer cancel()
-	line, _ := json.Marshal(r) // strings and checked JSON
 	written := make(chan error, 1)
 	go func() { // a program that does not read must not hold the worker
 		_, err := s.in.Write(append(line, '\n'))
 		written <- err
 	}()
 	got, err := s.answer(limited)
-	for err == nil && (got.Log != nil || got.Progress != nil) && got.Result == nil && got.Error == nil {
-		if got.Log != nil && r.Say != nil {
-			r.Say(*got.Log)
-		}
-		if got.Progress != nil && r.Progress != nil {
-			r.Progress(int(*got.Progress))
+	for err == nil && (got.Log != nil || got.Progress != nil) && !answered(got) {
+		if got.Job >= 0 && got.Job < len(about) {
+			r := about[got.Job]
+			if got.Log != nil && r.Say != nil {
+				r.Say(*got.Log)
+			}
+			if got.Progress != nil && r.Progress != nil {
+				r.Progress(int(*got.Progress))
+			}
 		}
 		got, err = s.answer(limited)
 	}
-	if err == nil && got.Result == nil && got.Error == nil {
+	if err == nil && !answered(got) {
 		err = errors.New("the answer has neither a result nor an error")
 	}
 	if err != nil {
 		s.Close()
 		<-written
 		if stopped := interrupted(ctx, limited, s.tool); stopped != nil {
-			return nil, stopped
+			return reply{}, stopped
 		}
-		return nil, &Error{Kind: "tool_error", Message: err.Error() + ": " + s.stderr.String()}
+		return reply{}, &Error{Kind: "tool_error", Message: err.Error() + ": " + s.stderr.String()}
 	}
+	return got, nil
+}
+
+func outcome(got reply) Outcome {
 	if got.Error != nil {
-		return nil, &Error{Final: got.Error.Final, Kind: got.Error.Kind, Message: got.Error.Message}
+		return Outcome{Err: &Error{Final: got.Error.Final, Kind: got.Error.Kind, Message: got.Error.Message}}
 	}
-	return object(got.Result), nil
+	return Outcome{Result: object(got.Result)}
 }
 
 func (s *server) Close() {

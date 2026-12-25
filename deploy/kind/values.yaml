@@ -34,3 +34,10 @@ tools:
       requests: { cpu: 100m, memory: 64Mi }
       limits: { memory: 512Mi }
     scaling: { min: 0, max: 2, jobsPerWorker: 4, cooldownSeconds: 30 }
+  embed:
+    image: { repository: millrace/embed, tag: dev, pullPolicy: Never }
+    slots: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 1Gi }
+    scaling: { min: 0, max: 2, jobsPerWorker: 16, cooldownSeconds: 30 }

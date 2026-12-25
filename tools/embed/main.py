@@ -1,0 +1,47 @@
+"""Sentence embeddings with all-MiniLM-L6-v2, on the CPU, several texts at once."""
+
+import json
+
+import numpy as np
+import onnxruntime
+from tokenizers import Tokenizer
+
+import millrace
+
+tokenizer = Tokenizer.from_file("/model/tokenizer.json")
+tokenizer.enable_truncation(256)
+tokenizer.enable_padding()
+model = onnxruntime.InferenceSession("/model/model.onnx", providers=["CPUExecutionProvider"])
+
+
+def embed(texts):
+    encoded = tokenizer.encode_batch(texts)
+    ids = np.array([e.ids for e in encoded], dtype=np.int64)
+    mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
+    pieces = model.run(None, {"input_ids": ids, "attention_mask": mask, "token_type_ids": np.zeros_like(ids)})[0]
+    # A text's vector is the mean of its pieces', the padding left out.
+    mean = (pieces * mask[:, :, None]).sum(axis=1) / mask.sum(axis=1, keepdims=True)
+    return mean / np.linalg.norm(mean, axis=1, keepdims=True), mask.sum(axis=1)
+
+
+def read(job):
+    try:
+        text = job.inputs[0].read_text(encoding="utf-8").strip()
+    except UnicodeDecodeError:
+        return millrace.Refused("not_text", "the file is not UTF-8 text")
+    return text or millrace.Refused("empty", "the file has no text")
+
+
+def run(jobs):
+    results = [read(job) for job in jobs]
+    good = [i for i, text in enumerate(results) if isinstance(text, str)]
+    if good:
+        vectors, pieces = embed([results[i] for i in good])
+        for i, vector, n in zip(good, vectors, pieces):
+            path = jobs[i].out / "embedding.json"
+            path.write_text(json.dumps({"dimensions": len(vector), "vector": [round(float(x), 6) for x in vector]}))
+            results[i] = {"pieces": int(n)}
+    return results
+
+
+millrace.serve_batch(run)

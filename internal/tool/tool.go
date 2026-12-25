@@ -77,7 +77,20 @@ type Run struct {
 	// FinalExitCodes of a Command say that the job itself is at fault:
 	// trying it again would change nothing.
 	FinalExitCodes []int `json:"final_exit_codes,omitempty"`
+	// Batch gives a program that stays running several jobs at once, for a
+	// model that does eight things in little more than the time of one.
+	Batch *Batch `json:"batch,omitempty"`
 }
+
+// Batch is how many jobs a program takes at once, and how long a worker that
+// has one waits for more.
+type Batch struct {
+	Max  int      `json:"max"`
+	Wait Duration `json:"wait,omitempty"`
+}
+
+// maxBatch bounds what one worker holds, and can lose, at a time.
+const maxBatch = 64
 
 // Duration is written like 90s in a manifest.
 type Duration time.Duration
@@ -160,6 +173,12 @@ func (t *Tool) check() error {
 		return errors.New("run needs either command or serve")
 	case t.Run.Timeout < 0 || t.Run.StartTimeout < 0:
 		return errors.New("run: a timeout is negative")
+	case t.Run.Batch != nil && len(t.Run.Serve) == 0:
+		return errors.New("run: batch needs serve; a command takes one job")
+	case t.Run.Batch != nil && (t.Run.Batch.Max < 2 || t.Run.Batch.Max > maxBatch):
+		return fmt.Errorf("run: batch.max is 2 to %d", maxBatch)
+	case t.Run.Batch != nil && (t.Run.Batch.Wait < 0 || t.Run.Batch.Wait > Duration(5*time.Second)):
+		return errors.New("run: batch.wait is at most 5s")
 	}
 	for _, p := range t.Projects {
 		if !toolName.MatchString(p) {

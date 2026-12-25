@@ -120,6 +120,15 @@ services:
     deploy:
       replicas: 1
 
+  embed:
+    <<: *tool
+    build:
+      context: ../../tools/embed
+      additional_contexts: { worker: "service:worker" }
+    image: millrace/embed:dev
+    deploy:
+      replicas: 1
+
   jaeger:
     profiles: [monitoring]
     image: jaegertracing/jaeger:2.23.0

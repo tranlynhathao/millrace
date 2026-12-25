@@ -83,6 +83,10 @@ var (
 		Name: "millrace_jobs_finished_total",
 		Help: "Attempts that ended, by tool and outcome (succeeded, failed, retried, dead, released, lost).",
 	}, []string{"tool", "outcome"})
+	BatchSize = factory.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "millrace_batch_size", Help: "Jobs a tool that takes batches was given at once.",
+		Buckets: []float64{1, 2, 4, 8, 16, 32, 64},
+	}, []string{"tool"})
 	JobStage = factory.NewHistogramVec(prometheus.HistogramOpts{
 		Name: "millrace_job_stage_seconds", Help: "Time per stage of a job attempt.", Buckets: stageBuckets,
 	}, []string{"tool", "stage"})

@@ -1,0 +1,21 @@
+# A tool that takes batches, started by the tests of batches. Paths are read from
+# the folder of the first file, deploy/compose.
+services:
+  trial:
+    build:
+      context: ../../test/e2e/batch
+      additional_contexts: { worker: "service:worker" }
+    image: millrace/trial:dev
+    environment:
+      DATABASE_URL: postgres://millrace:millrace-dev@postgres:5432/millrace
+      NATS_URL: nats://nats:4222
+      S3_ENDPOINT: s3:8333
+      S3_ACCESS_KEY: millrace-dev
+      S3_SECRET_KEY: millrace-dev-secret
+      LEASE: 5s
+    stop_grace_period: 30s
+    depends_on:
+      postgres: { condition: service_healthy }
+      nats: { condition: service_healthy }
+      s3: { condition: service_healthy }
+    restart: unless-stopped

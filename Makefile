@@ -28,7 +28,7 @@ down: ## Stop it and delete its data
 	$(COMPOSE) --profile monitoring down --volumes
 
 logs: ## Follow the logs of the api and the tools
-	$(COMPOSE) logs --follow api panorama scene transcribe pdf-text
+	$(COMPOSE) logs --follow api panorama scene transcribe pdf-text embed
 
 e2e: ## Check the running service end to end; after `make monitoring`, its traces too with E2E_TRACES=http://localhost:53001
 	E2E_COMPOSE=1 go test -tags e2e -count 1 -v ./test/e2e
@@ -47,7 +47,7 @@ HELM := helm --kube-context kind-millrace
 kind: ## Install the chart with KEDA in a local kind cluster, on http://localhost:58180
 	kind get clusters | grep -qx millrace || kind create cluster --config deploy/kind/cluster.yaml
 	$(COMPOSE) build
-	kind load docker-image --name millrace millrace/api:dev millrace/panorama:dev millrace/scene:dev millrace/transcribe:dev millrace/pdf-text:dev
+	kind load docker-image --name millrace millrace/api:dev millrace/panorama:dev millrace/scene:dev millrace/transcribe:dev millrace/pdf-text:dev millrace/embed:dev
 	$(HELM) upgrade --install keda keda --repo https://kedacore.github.io/charts --version 2.21.2 --namespace keda --create-namespace --wait
 	$(KUBECTL) apply -f deploy/kind/dependencies.yaml
 	$(KUBECTL) wait --for=condition=Available --timeout=5m deployment/postgres deployment/nats deployment/s3
