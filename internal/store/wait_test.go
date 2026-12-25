@@ -22,6 +22,16 @@ func TestWhatAJobWaitsFor(t *testing.T) {
 	if err != nil || !w.ProjectFull || w.KeyFull || w.Idle || w.Ahead != 1 || w.Pause != 0 {
 		t.Fatalf("%+v %v", w, err)
 	}
+	// What other projects run is not told.
+	b := f.project("beta", access.Limits{})
+	f.submit(b, "copy", 1)
+	theirs, err := f.st.ListJobs(t.Context(), b.Project.ID, "queued", "", 1)
+	if err != nil || len(theirs) != 1 {
+		t.Fatal(len(theirs), err)
+	}
+	if w, err := f.st.WaitOf(t.Context(), theirs[0].ID); err != nil || !w.Idle || w.Ahead != 0 {
+		t.Fatalf("beta is told of alpha's job: %+v %v", w, err)
+	}
 	if _, _, err := f.st.Fail(t.Context(), running.ID, running.Epoch, false, "transient", "no", time.Minute); err != nil {
 		t.Fatal(err)
 	}

@@ -81,7 +81,7 @@ func TestGPU(t *testing.T) {
 	until("a worker waits for a GPU", func() bool { return pods("{.items[*].status.phase}") == "Pending" })
 	until("the job says what it waits for", func() bool {
 		said := waiting()
-		return strings.Contains(said, "1 GPU with 8Gi") && strings.Contains(said, "none of the tool")
+		return strings.Contains(said, "1 GPU with 8Gi") && strings.Contains(said, "none of the project's jobs")
 	})
 	t.Log("waiting for", waiting())
 	spec := pods("{.items[0].spec.containers[0].resources.limits}{.items[0].spec.tolerations}{.items[0].spec.affinity}")

@@ -169,7 +169,7 @@ func (s *Store) Waiting(ctx context.Context) (map[string]int, error) {
 type Wait struct {
 	Pause                time.Duration // left of the wait after a failure
 	KeyFull, ProjectFull bool          // a limit on running jobs is reached
-	Idle                 bool          // no job of the tool is running
+	Idle                 bool          // no job of the tool that the project has is running
 	Ahead                int           // older queued jobs of the tool in the project
 }
 
@@ -182,7 +182,8 @@ func (s *Store) WaitOf(ctx context.Context, id uuid.UUID) (Wait, error) {
 				WHERE r.project_id = j.project_id AND r.owner = k.id AND r.state = 'running' AND r.lease_until >= now()),
 			p.running_jobs > 0 AND p.running_jobs <= (SELECT count(*) FROM jobs r
 				WHERE r.project_id = j.project_id AND r.state = 'running' AND r.lease_until >= now()),
-			NOT EXISTS (SELECT 1 FROM jobs r WHERE r.tool = j.tool AND r.state = 'running' AND r.lease_until >= now()),
+			NOT EXISTS (SELECT 1 FROM jobs r WHERE r.project_id = j.project_id AND r.tool = j.tool AND r.state = 'running'
+				AND r.lease_until >= now()),
 			(SELECT count(*) FROM jobs a WHERE a.tool = j.tool AND a.project_id = j.project_id AND a.state = 'queued'
 				AND (a.created_at, a.id) < (j.created_at, j.id))
 		FROM jobs j JOIN api_keys k ON k.id = j.owner JOIN projects p ON p.id = j.project_id WHERE j.id = $1`, id).

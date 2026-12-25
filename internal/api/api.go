@@ -508,7 +508,7 @@ func (s *Server) waitingFor(ctx context.Context, project string, job jobs.Job) s
 	case wait.ProjectFull:
 		return "a place among the project's running jobs, which are at its limit"
 	case wait.Idle && time.Since(job.CreatedAt) > 5*time.Second:
-		return "a worker" + needs + ": none of the tool has taken a job"
+		return "a worker" + needs + "; none of the project's jobs of this tool is running"
 	case wait.Ahead > 0:
 		return fmt.Sprintf("a free worker%s; %d of the project's jobs are ahead", needs, wait.Ahead)
 	}
