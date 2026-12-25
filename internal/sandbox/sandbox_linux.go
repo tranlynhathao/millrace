@@ -90,8 +90,11 @@ func Wrap(cmd *exec.Cmd, spec Spec) (func() string, error) {
 	cmd.Args = append([]string{self, superviseArg, string(encoded)}, cmd.Args...)
 	cmd.Path, cmd.Err = self, nil
 	cmd.ExtraFiles = []*os.File{write}
-	// The supervisor ends the program and collects what is left of it.
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	// The supervisor ends the program and collects what is left of it. A command
+	// without a context has nothing to cancel it, and may not be given this.
+	if cmd.Cancel != nil {
+		cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	}
 	return func() string {
 		_ = write.Close()
 		defer read.Close()

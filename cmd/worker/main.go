@@ -28,8 +28,17 @@ import (
 func main() {
 	sandbox.Main() // when started as the helper of a sandbox, this does not return
 	register := flag.Bool("register", false, "register the tool and exit")
+	check := flag.Bool("check-sandbox", false, "say whether tools can be isolated here, and exit")
 	flag.Parse()
 	log := obs.Logger("worker")
+	if *check {
+		if err := sandbox.Check(); err != nil {
+			log.Error("cannot isolate tools here", "err", err)
+			os.Exit(1)
+		}
+		log.Info("tools can be isolated here")
+		return
+	}
 	if err := run(log, *register); err != nil {
 		log.Error("exit", "err", err)
 		os.Exit(1)

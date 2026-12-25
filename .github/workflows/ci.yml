@@ -34,7 +34,11 @@ jobs:
       - run: make lint
       - run: go test -race ./...
       - name: Try to get out of the sandbox
-        run: uname -r && go test -count 1 -v -run Sandbox ./internal/tool
+        run: |
+          uname -r
+          go test -count 1 -v -run Sandbox ./internal/tool
+          # What a worker does at its start, which the tests above do not.
+          go run ./cmd/worker -check-sandbox
       - run: python3 -m unittest -q
         working-directory: sdk/python
       - run: helm lint deploy/chart -f deploy/kind/values.yaml
