@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -40,8 +41,13 @@ func (w *Worker) jobLog(log *slog.Logger, id uuid.UUID, epoch int64, dir string)
 			return w.Store.AppendLog(ctx, id, epoch, lines, progress)
 		},
 		log:  log,
-		hide: strings.NewReplacer(dir+"/out/", "", dir+"/out", ".", dir+"/", "", w.Tool.Dir()+"/", ""),
+		hide: w.hiding(dir, filepath.Join(dir, "out")),
 	}
+}
+
+// hiding takes the folders of a job, and the tool's, out of what is said.
+func (w *Worker) hiding(dir, results string) *strings.Replacer {
+	return strings.NewReplacer(results+"/", "", results, ".", dir+"/", "", w.Tool.Dir()+"/", "")
 }
 
 // say keeps a line, cut to size and without what a text column cannot hold.

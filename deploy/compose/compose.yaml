@@ -129,6 +129,15 @@ services:
     deploy:
       replicas: 1
 
+  run-python:
+    <<: *tool
+    build:
+      context: ../../tools/run-python
+      additional_contexts: { worker: "service:worker" }
+    image: millrace/run-python:dev
+    deploy:
+      replicas: 1
+
   jaeger:
     profiles: [monitoring]
     image: jaegertracing/jaeger:2.23.0

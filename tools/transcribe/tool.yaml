@@ -1,5 +1,5 @@
 name: transcribe
-revision: 1
+revision: 2
 description: Writes down what is said in a recording, as plain text and as subtitles.
 inputs:
   description: The recording.
@@ -19,3 +19,4 @@ run:
   command: [sh, run.sh, "{language}", "{out}", "{inputs}"]
   timeout: 10m
   final_exit_codes: [2] # a recording that cannot be read
+sandbox: { cpus: 4 }

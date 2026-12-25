@@ -19,12 +19,14 @@ import (
 	"github.com/tranlynhathao/millrace/internal/config"
 	"github.com/tranlynhathao/millrace/internal/obs"
 	"github.com/tranlynhathao/millrace/internal/queue"
+	"github.com/tranlynhathao/millrace/internal/sandbox"
 	"github.com/tranlynhathao/millrace/internal/store"
 	"github.com/tranlynhathao/millrace/internal/tool"
 	"github.com/tranlynhathao/millrace/internal/worker"
 )
 
 func main() {
+	sandbox.Main() // when started as the helper of a sandbox, this does not return
 	register := flag.Bool("register", false, "register the tool and exit")
 	flag.Parse()
 	log := obs.Logger("worker")
@@ -49,8 +51,22 @@ func run(log *slog.Logger, registerOnly bool) error {
 		Grace:   r.Duration("GRACE", 25*time.Second),
 	}
 	manifest := r.String("TOOL", "tool.yaml")
+	isolation := r.String("SANDBOX", "on")
 	if err := r.Err(); err != nil {
 		return err
+	}
+	switch isolation {
+	case "off":
+		log.Warn("SANDBOX=off: tools run with the worker's own reach, network and limits")
+	case "on":
+		if !registerOnly {
+			if err := sandbox.Check(); err != nil {
+				return fmt.Errorf("cannot isolate tools here: %w; SANDBOX=off runs them without", err)
+			}
+			w.Isolate = true
+		}
+	default:
+		return fmt.Errorf("SANDBOX is on or off, not %q", isolation)
 	}
 	if w.Slots < 1 || w.Lease < 3*time.Second {
 		return fmt.Errorf("need SLOTS >= 1 and LEASE >= 3s")

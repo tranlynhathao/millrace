@@ -7,7 +7,7 @@ variable "ARCH" { default = "amd64" }
 variable "PUSH" { default = false }
 
 group "default" {
-  targets = ["api", "worker", "scene", "transcribe", "pdf-text", "embed"]
+  targets = ["api", "worker", "scene", "transcribe", "pdf-text", "embed", "run-python"]
 }
 
 target "image" {
@@ -62,4 +62,11 @@ target "embed" {
   context  = "tools/embed"
   contexts = { worker = "target:worker" }
   tags     = ["${REGISTRY}/embed:${VERSION}-${ARCH}"]
+}
+
+target "run-python" {
+  inherits = ["image"]
+  context  = "tools/run-python"
+  contexts = { worker = "target:worker" }
+  tags     = ["${REGISTRY}/run-python:${VERSION}-${ARCH}"]
 }

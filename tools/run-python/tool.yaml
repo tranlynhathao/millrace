@@ -1,0 +1,21 @@
+name: run-python
+revision: 1
+description: >-
+  Runs Python you send, with no network and nothing to read but the files you give. The paths of those files are
+  in sys.argv[1:]. Every file the code writes into its own folder comes back in result.zip, with what it printed
+  in output.txt.
+inputs:
+  description: Files for the code to read.
+  min: 0
+  max: 16
+  types: []
+params:
+  code: { type: string, minLength: 1, maxLength: 100000, description: The Python to run. }
+outputs:
+  - { name: result.zip, type: application/zip, description: "The files the code wrote, and output.txt." }
+run:
+  command: [python3, -I, main.py, "{out}", "{code}", "{inputs}"]
+  timeout: 1m
+  final_exit_codes: [2] # the code itself failed
+cache: false
+sandbox: { memory: 512Mi, processes: 32, disk: 128Mi }

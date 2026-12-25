@@ -59,7 +59,7 @@ jobs:
       - name: Join the images of both processors and sign them
         run: |
           version=${GITHUB_REF_NAME#v}
-          for name in api worker scene transcribe pdf-text embed; do
+          for name in api worker scene transcribe pdf-text embed run-python; do
             image=$REGISTRY/$name
             docker buildx imagetools create -t "$image:$version" -t "$image:latest" \
               "$image:$version-amd64" "$image:$version-arm64"

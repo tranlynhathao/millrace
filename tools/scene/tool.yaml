@@ -1,5 +1,5 @@
 name: scene
-revision: 1
+revision: 2
 description: Rebuilds a place in 3D from one photo or several, as coloured points, and tells where each camera stood.
 inputs:
   description: Photos of the same place. More of them, taken from different spots, show more of it.
@@ -20,3 +20,5 @@ outputs:
 run:
   serve: [python, main.py]
   timeout: 3m
+# A depth model holds well over the usual gigabyte.
+sandbox: { memory: 2Gi, cpus: 4 }

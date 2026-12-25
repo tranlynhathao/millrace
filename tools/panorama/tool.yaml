@@ -1,5 +1,5 @@
 name: panorama
-revision: 1
+revision: 2
 description: Stitches overlapping photos taken from one spot into a single wide picture.
 inputs:
   description: The photos, from left to right, each overlapping the next.
@@ -18,3 +18,4 @@ outputs:
 run:
   command: [seamd, --mode, "{mode}", --out, "{out}/panorama.jpg", "{inputs}"]
   final_exit_codes: [2, 3] # photos that do not overlap, or that cannot be read
+sandbox: { memory: 2Gi, cpus: 4 }

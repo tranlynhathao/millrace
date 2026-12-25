@@ -48,6 +48,8 @@ type Worker struct {
 	Slots   int           // jobs run at once, each in a process of its own
 	Lease   time.Duration // equal to the queue's AckWait
 	WorkDir string
+	// Isolate runs the tool in a sandbox; see sandbox.Check and sandbox.Main.
+	Isolate bool
 	// Grace is how long a stopping worker lets running jobs finish before it
 	// cancels them and hands them back.
 	Grace time.Duration
@@ -96,7 +98,10 @@ func (w *Worker) Run(ctx context.Context) error {
 // fetches no more messages than it can run at once: others would start their
 // AckWait clocks while they sit in memory.
 func (w *Worker) slot(stop, jobCtx context.Context, cons jetstream.Consumer) error {
-	runner := w.Tool.Runner()
+	runner, err := w.runner()
+	if err != nil {
+		return err
+	}
 	defer runner.Close()
 	for failures := 0; stop.Err() == nil; {
 		// The tool gets ready before a job is taken, so a machine that cannot
@@ -127,6 +132,19 @@ func (w *Worker) slot(stop, jobCtx context.Context, cons jetstream.Consumer) err
 	return nil
 }
 
+// runner makes the runner of one slot, isolated when the worker isolates.
+func (w *Worker) runner() (tool.Runner, error) {
+	if !w.Isolate {
+		return w.Tool.Runner(), nil
+	}
+	// A folder of the slot's own, so that no program can read another's jobs.
+	folder, err := os.MkdirTemp(w.WorkDir, "slot-")
+	if err != nil {
+		return nil, err
+	}
+	return w.Tool.Isolated(folder), nil
+}
+
 // ready logs and measures the start of a tool that has to load something.
 func (w *Worker) ready(ctx context.Context, runner tool.Runner) error {
 	start := time.Now()
@@ -155,7 +173,8 @@ type attempt struct {
 	alive   sync.WaitGroup // the heartbeat and the log's writer
 	outcome string
 
-	dir     string
+	dir     string // of the job's inputs
+	results string // of what the tool makes
 	took    map[string]int64
 	request tool.Request
 	done    store.Done
@@ -277,11 +296,18 @@ func (w *Worker) work(ctx context.Context, runner tool.Runner, attempts []*attem
 	defer func() {
 		for _, a := range attempts {
 			os.RemoveAll(a.dir)
+			os.RemoveAll(a.results)
 			obs.WorkerBusy.WithLabelValues(w.Tool.Name).Dec()
 		}
 	}()
 	_ = each(len(attempts), func(i int) error {
-		attempts[i].err = w.prepare(attempts[i])
+		a := attempts[i]
+		a.dir, a.results = w.dir(a.job), filepath.Join(w.dir(a.job), "out")
+		if p, ok := runner.(tool.Placer); ok {
+			a.dir, a.results = p.Place(filepath.Base(a.dir))
+			a.out.hide = w.hiding(a.dir, a.results) // before anything is said
+		}
+		a.err = w.prepare(a)
 		return nil
 	})
 	var due []*attempt
@@ -461,7 +487,7 @@ func (w *Worker) prepare(a *attempt) error {
 	if err != nil {
 		return &tool.Error{Final: true, Kind: "invalid_job", Message: err.Error()}
 	}
-	a.request = tool.Request{Params: params, Inputs: make([]string, len(job.Inputs)), Out: filepath.Join(a.dir, "out"),
+	a.request = tool.Request{Params: params, Inputs: make([]string, len(job.Inputs)), Out: a.results,
 		Say: a.out.say, Progress: a.out.advance}
 	if err := os.MkdirAll(a.request.Out, 0o700); err != nil {
 		return err

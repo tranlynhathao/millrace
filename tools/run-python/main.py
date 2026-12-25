@@ -1,0 +1,65 @@
+"""Runs a piece of Python as one job and keeps what it wrote.
+
+The worker's sandbox is what holds the code; nothing here tries to.
+Usage: main.py <folder for the results> <code> [files...]
+"""
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+import traceback
+import zipfile
+from pathlib import Path
+
+KEPT = 1 << 20  # of what the code prints
+
+
+class Tee(io.TextIOBase):
+    """Passes what is printed to the job's log and keeps the start of it."""
+
+    def __init__(self):
+        self.kept = io.StringIO()
+
+    def write(self, text):
+        sys.__stderr__.write(text)
+        self.kept.write(text[: max(0, KEPT - self.kept.tell())])
+        return len(text)
+
+    def flush(self):
+        sys.__stderr__.flush()
+
+
+def main(out: Path, code: str, files: list[str]) -> int:
+    folder = Path(tempfile.mkdtemp(prefix="code-"))
+    os.chdir(folder)
+    sys.argv = ["code", *files]
+    said, failure = Tee(), None
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+        try:
+            exec(compile(code, "code.py", "exec"), {"__name__": "__main__"})
+        except SystemExit as e:
+            if e.code not in (None, 0):
+                failure = f"the code ended with {e.code!r}"
+        except BaseException as e:  # whatever it raised is the job's answer
+            traceback.print_exc()
+            failure = f"{type(e).__name__}: {e}"
+    if failure:
+        sys.stderr.flush()
+        print(json.dumps({"error": "code_failed", "message": failure[:2000]}))
+        return 2
+    with zipfile.ZipFile(out / "result.zip", "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("output.txt", said.kept.getvalue())
+        written = sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink())
+        for path in written:
+            name = path.relative_to(folder).as_posix()
+            if name != "output.txt":
+                archive.write(path, name)
+    print(json.dumps({"files": len(written)}))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(Path(sys.argv[1]), sys.argv[2], sys.argv[3:]))

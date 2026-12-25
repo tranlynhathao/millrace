@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -140,7 +141,10 @@ func (t *Tool) process(ctx context.Context, argv []string) *exec.Cmd {
 }
 
 // command starts the program for every job.
-type command struct{ tool *Tool }
+type command struct {
+	tool *Tool
+	box  bool
+}
 
 func (command) Ready(context.Context) error { return nil }
 func (command) Close()                      {}
@@ -157,8 +161,23 @@ func (c command) Run(ctx context.Context, r Request) (json.RawMessage, error) {
 	stdout.keep, stderr.keep = maxReply, 500
 	said := &lines{hear: r.hear}
 	cmd.Stdout, cmd.Stderr = &stdout, io.MultiWriter(&stderr, said)
+	breach := func() string { return "" }
+	if c.box {
+		tmp, err := os.MkdirTemp(filepath.Dir(r.Out), "tmp-")
+		if err != nil {
+			return nil, &Error{Kind: "tool_error", Message: err.Error()}
+		}
+		defer os.RemoveAll(tmp)
+		if breach, err = c.tool.isolate(cmd, tmp, r.Inputs, []string{r.Out}); err != nil {
+			return nil, &Error{Kind: "tool_error", Message: "sandbox: " + err.Error()}
+		}
+		cmd.WaitDelay = sandboxWait
+	}
 	err = cmd.Run()
 	said.flush()
+	if over := c.tool.exceeded(breach()); over != nil {
+		return nil, over
+	}
 	if stopped := interrupted(ctx, limited, c.tool); stopped != nil {
 		return nil, stopped
 	}
@@ -222,6 +241,8 @@ func expand(argv []string, r Request) ([]string, error) {
 // be told from the next job's.
 type server struct {
 	tool   *Tool
+	folder string             // set when the program runs in a sandbox
+	breach func() string      // which limit ended it, once it has ended
 	cancel context.CancelFunc // nil when nothing runs
 	in     io.Writer
 	lines  chan []byte // closed when the program ends
@@ -267,8 +288,23 @@ func (s *server) Ready(ctx context.Context) error {
 		cancel()
 		return err
 	}
+	s.breach = nil
+	if s.folder != "" {
+		read, write, tmp, err := s.room()
+		if err == nil {
+			s.breach, err = s.tool.isolate(cmd, tmp, read, write)
+		}
+		if err != nil {
+			cancel()
+			return fmt.Errorf("sandbox: %w", err)
+		}
+		cmd.WaitDelay = sandboxWait
+	}
 	if err := cmd.Start(); err != nil {
 		cancel()
+		if s.breach != nil {
+			s.breach()
+		}
 		return err
 	}
 	s.cancel, s.in, s.lines, s.ended = cancel, in, make(chan []byte), make(chan struct{})
@@ -292,6 +328,9 @@ func (s *server) Ready(ctx context.Context) error {
 	first, err := s.answer(limited)
 	if err != nil || !first.Ready {
 		s.Close()
+		if over := s.limitError(); over != nil {
+			return fmt.Errorf("%s did not get ready: %w", s.tool.Name, over)
+		}
 		return fmt.Errorf("%s did not get ready: %w", s.tool.Name, errors.Join(err, limited.Err(), errors.New(s.stderr.String())))
 	}
 	return nil
@@ -398,6 +437,11 @@ func (s *server) ask(ctx context.Context, line []byte, about []Request, answered
 	if err != nil {
 		s.Close()
 		<-written
+		if over := s.limitError(); over != nil {
+			// Which job of a batch did it cannot be told: each may run again.
+			over.Final = len(about) == 1
+			return reply{}, over
+		}
 		if stopped := interrupted(ctx, limited, s.tool); stopped != nil {
 			return reply{}, stopped
 		}
@@ -420,6 +464,16 @@ func (s *server) Close() {
 	s.cancel()
 	<-s.ended
 	s.cancel = nil
+}
+
+// limitError says which limit the program was ended for, after it has ended.
+func (s *server) limitError() *Error {
+	if s.breach == nil {
+		return nil
+	}
+	breach := s.breach
+	s.breach = nil
+	return s.tool.exceeded(breach())
 }
 
 // interrupted tells a job that ran out of time from one the worker stopped.

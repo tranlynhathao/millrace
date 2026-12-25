@@ -44,6 +44,8 @@ type Tool struct {
 	// GPU is what a worker of the tool needs to be given. Whatever starts the
 	// workers has to provide it: the chart does, from the same two values.
 	GPU *GPU `json:"gpu,omitempty"`
+	// Sandbox is what the program is allowed when it runs isolated.
+	Sandbox *Sandbox `json:"sandbox,omitempty"`
 
 	dir    string // where the manifest is; the program starts there
 	params *jsonschema.Resolved
@@ -203,6 +205,11 @@ func (t *Tool) check() error {
 	}
 	if g := t.GPU; g != nil && (g.Count < 1 || g.Count > 16 || (g.Memory != "" && !gpuMemory.MatchString(g.Memory))) {
 		return errors.New("gpu: count is 1 to 16, and memory is written like 8Gi or 512Mi")
+	}
+	if t.Sandbox != nil {
+		if err := t.Sandbox.check(); err != nil {
+			return err
+		}
 	}
 	for _, p := range t.Projects {
 		if !toolName.MatchString(p) {
