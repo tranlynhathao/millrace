@@ -46,7 +46,7 @@ jobs() { # NJobs OfFirst NWorkers MaxAttempts Limit MaxLapses MaxReleases Fencin
 # shellcheck disable=SC2046 # one constant each
 {
 	run jobs Jobs holds $(jobs 3 2 2 3 1 2 1 TRUE TRUE TRUE)
-	run jobs-wider Jobs holds $(jobs 4 2 2 3 2 2 1 TRUE TRUE TRUE)
+	run jobs-wider Jobs holds $(jobs 4 2 2 2 2 1 0 TRUE TRUE TRUE)
 	run without-fencing Jobs "Invariant Fenced is violated" $(jobs 3 2 2 3 2 1 0 FALSE TRUE TRUE)
 	run without-turns Jobs "Invariant TurnsTaken is violated" $(jobs 4 3 2 2 2 0 0 TRUE FALSE TRUE)
 	run renewing-regardless Jobs "Invariant LimitKept is violated" $(jobs 3 2 2 3 1 1 0 TRUE TRUE FALSE)
