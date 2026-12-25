@@ -1,0 +1,40 @@
+# Kills and cuts the parts of the service at random under load, then checks what
+# it promised. By hand, and once a week.
+name: Faults
+
+on:
+  workflow_dispatch:
+    inputs:
+      minutes: { description: Minutes of load and faults, default: "30" }
+      seed: { description: Seed of the faults, default: "" }
+  push: { branches: [r2-faults] } # until this is on main
+  schedule:
+    - cron: "17 3 * * 1"
+
+permissions: { contents: read }
+
+jobs:
+  faults:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      LEASE: 6s
+      RATE_PER_SECOND: "500"
+      WEBHOOK_ALLOW: 172.16.0.0/12
+      COMPOSE_FILE: deploy/compose/compose.yaml:test/chaos/compose.yaml
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: docker compose up --build --detach --wait api api2 run-python
+      - name: Load and faults
+        env:
+          CHAOS_MINUTES: ${{ inputs.minutes || (github.event_name == 'push' && '6') || '30' }}
+          CHAOS_SEED: ${{ inputs.seed }}
+        run: go test -tags chaos -v -count 1 -timeout 85m ./test/chaos | tee chaos.log; exit "${PIPESTATUS[0]}"
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --no-color > services.log; tail -n 300 services.log
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: faults, path: "*.log" }
