@@ -1,0 +1,14 @@
+name: {{.Name}}
+revision: 1 # raise it with every change of this file
+description: Counts the lines and words of a text file.
+inputs:
+  description: The text.
+  min: 1
+  max: 1
+  types: [text/plain]
+params:
+  shout: { type: boolean, default: false, description: Write the report in capitals. }
+outputs:
+  - { name: report.txt, type: text/plain, description: The counts. }
+run:
+  command: [sh, run.sh, "{shout}", "{out}", "{inputs}"]

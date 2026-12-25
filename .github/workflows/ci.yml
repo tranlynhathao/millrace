@@ -33,6 +33,8 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: make lint
       - run: go test -race ./...
+      - run: python3 -m unittest -q
+        working-directory: sdk/python
       - run: helm lint deploy/chart -f deploy/kind/values.yaml
       - run: helm template millrace deploy/chart -f deploy/kind/values.yaml > /dev/null
       - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...

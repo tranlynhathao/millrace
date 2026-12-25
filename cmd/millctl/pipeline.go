@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -88,18 +87,7 @@ func runPipeline(ctx context.Context, c *client.Client, name string, args []stri
 	to := flags.String("to", ".", "folder to write the results to")
 	timeout := flags.Duration("timeout", 30*time.Minute, "how long to wait")
 	params := map[string]any{}
-	flags.Func("param", "a parameter, name=value; repeat for more", func(v string) error {
-		key, value, ok := strings.Cut(v, "=")
-		if !ok {
-			return errors.New("write name=value")
-		}
-		var parsed any
-		if json.Unmarshal([]byte(value), &parsed) != nil {
-			parsed = value
-		}
-		params[key] = parsed
-		return nil
-	})
+	flags.Func("param", "a parameter, name=value; repeat for more", param(params))
 	if err := flags.Parse(args); err != nil {
 		return err
 	}

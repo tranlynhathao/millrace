@@ -20,3 +20,17 @@ tools:
       requests: { cpu: 100m, memory: 512Mi }
       limits: { memory: 2Gi }
     scaling: { min: 0, max: 2, jobsPerWorker: 4, cooldownSeconds: 30 }
+  transcribe:
+    image: { repository: millrace/transcribe, tag: dev, pullPolicy: Never }
+    slots: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 1Gi }
+    scaling: { min: 0, max: 2, jobsPerWorker: 4, cooldownSeconds: 30 }
+  pdf-text:
+    image: { repository: millrace/pdf-text, tag: dev, pullPolicy: Never }
+    slots: 1
+    resources:
+      requests: { cpu: 100m, memory: 64Mi }
+      limits: { memory: 512Mi }
+    scaling: { min: 0, max: 2, jobsPerWorker: 4, cooldownSeconds: 30 }

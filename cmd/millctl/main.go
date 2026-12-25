@@ -30,6 +30,7 @@ const usage = `usage: millctl tools
        millctl run <tool> [-<parameter> value ...] [-to folder] file ...
        millctl run <tool> -h      show a tool's parameters
        millctl pipeline apply <file> | list | run <name> file ... | status <run> | retry <run>
+       millctl tool new <name> [-lang python|go|shell] | test <folder> [file ...]
        millctl mcp [-root folder] serve the tools to an AI agent on standard input and output
        millctl project list | create <name> | limits <name> [-rate n] [-running n] [-daily n]
        millctl key list | create <name> [-scopes submit,read,admin] [-expires 720h] | revoke <id>
@@ -54,6 +55,9 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || strings.HasSuffix(args[0], "-h") || args[0] == "--help" {
 		fmt.Fprint(os.Stderr, usage)
 		return flag.ErrHelp
+	}
+	if args[0] == "tool" {
+		return toolCommand(ctx, args[1:])
 	}
 	// A key on the command line would show in the process list.
 	c := &client.Client{Server: os.Getenv("MILLRACE_SERVER"), Key: os.Getenv("MILLRACE_KEY")}

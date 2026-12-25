@@ -102,6 +102,24 @@ services:
     deploy:
       replicas: 1
 
+  transcribe:
+    <<: *tool
+    build:
+      context: ../../tools/transcribe
+      additional_contexts: { worker: "service:worker" }
+    image: millrace/transcribe:dev
+    deploy:
+      replicas: 1
+
+  pdf-text:
+    <<: *tool
+    build:
+      context: ../../tools/pdf-text
+      additional_contexts: { worker: "service:worker" }
+    image: millrace/pdf-text:dev
+    deploy:
+      replicas: 1
+
   jaeger:
     profiles: [monitoring]
     image: jaegertracing/jaeger:2.23.0

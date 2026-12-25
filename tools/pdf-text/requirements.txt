@@ -1,0 +1,4 @@
+# pypdfium2 5.16.0 (Apache 2.0 or BSD 3-Clause) with PDFium (BSD 3-Clause).
+pypdfium2==5.16.0 \
+    --hash=sha256:eed3dcd8ca89a4333ba55900ff3ffa69489a09baf36a508828754b1f913134a9 \
+    --hash=sha256:0e3db86fab2a61f32fee081bad893fd7935bf2ff48f1dadd4d38d53d27058e75

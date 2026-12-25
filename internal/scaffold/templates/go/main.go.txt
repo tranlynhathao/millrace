@@ -1,0 +1,31 @@
+// {{.Name}} counts the lines and words of a text file.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+func main() {
+	shout := flag.Bool("shout", false, "write the report in capitals")
+	out := flag.String("out", ".", "the folder for the results")
+	flag.Parse()
+	text, err := os.ReadFile(flag.Arg(0))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1) // tried again
+	}
+	lines, words := strings.Count(string(text), "\n"), len(strings.Fields(string(text)))
+	report := fmt.Sprintf("%d lines, %d words\n", lines, words)
+	if *shout {
+		report = strings.ToUpper(report)
+	}
+	if err := os.WriteFile(filepath.Join(*out, "report.txt"), []byte(report), 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	fmt.Printf("{\"lines\": %d, \"words\": %d}\n", lines, words)
+}

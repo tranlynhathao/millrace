@@ -1,0 +1,21 @@
+name: transcribe
+revision: 1
+description: Writes down what is said in a recording, as plain text and as subtitles.
+inputs:
+  description: The recording.
+  min: 1
+  max: 1
+  types: [audio/wave, audio/mpeg, application/ogg]
+params:
+  language:
+    type: string
+    default: auto
+    enum: [auto, en, vi, fr, de, es, it, pt, ja, ko, zh]
+    description: The language spoken, or auto to have it guessed.
+outputs:
+  - { name: transcript.txt, type: "text/plain; charset=utf-8", description: What is said. }
+  - { name: transcript.srt, type: "text/plain; charset=utf-8", description: "The same with times, as subtitles." }
+run:
+  command: [sh, run.sh, "{language}", "{out}", "{inputs}"]
+  timeout: 10m
+  final_exit_codes: [2] # a recording that cannot be read

@@ -36,7 +36,7 @@ Needs Docker and Go.
 
 ```sh
 git clone --recurse-submodules https://github.com/tranlynhathao/millrace && cd millrace
-make up           # Postgres, NATS, object storage, the API and the two tools below
+make up           # Postgres, NATS, object storage, the API and the four tools below
 make e2e          # use the tools, refuse bad jobs, kill a worker, stop the queue
 make monitoring   # dashboards on http://localhost:53000, traces on http://localhost:53001
 ```
@@ -47,12 +47,16 @@ export MILLRACE_KEY=millrace-dev-key
 millctl tools
 millctl run panorama -mode crop left.jpg right.jpg   # writes panorama.jpg
 millctl run scene -points 500000 room1.jpg room2.jpg # writes scene.glb
+millctl run transcribe speech.wav                    # writes transcript.txt and transcript.srt
+millctl run pdf-text paper.pdf                       # writes text.txt
 ```
 
 | Tool | What it does | How it runs |
 |---|---|---|
 | [`panorama`](tools/panorama) | stitches 2 to 8 photos with [Seam](https://github.com/tranlynhathao/seam), a C++ engine | a command for each job |
 | [`scene`](tools/scene) | rebuilds a place in 3D with [Depth Anything 3 Small](https://huggingface.co/depth-anything/DA3-SMALL) | stays running, with its model in memory |
+| [`transcribe`](tools/transcribe) | writes down what a recording says, as text and subtitles, with Whisper tiny | a command for each job |
+| [`pdf-text`](tools/pdf-text) | takes the text out of a PDF, page by page; it does not read pictures of text | stays running |
 
 `make kind` installs the Helm chart in a local cluster, where KEDA adds workers as the queue grows, and
 `make kind-e2e` checks it. `make help` lists the rest.
@@ -151,6 +155,17 @@ and output, and reads and writes in one folder only:
 A tool is a folder with a program and a `tool.yaml`. Nothing in the service changes: a worker that starts with the
 file registers the tool, and the API checks every job against it.
 
+```sh
+millctl tool new word-count                 # -lang python (the default), go or shell
+millctl tool test word-count                # runs it on sample.txt, without the service
+millctl tool test word-count -param shout=true -to results notes.txt
+```
+
+`tool new` writes a small working tool: the manifest, the program, a sample file and a `Dockerfile`. `tool test` holds
+it to the contract a worker holds it to: the parameters against their schema, each file against the kinds the tool
+reads, a program that says it is ready, and every declared output written. A program that stays running is given the
+job twice.
+
 ```yaml
 name: thumbnail
 revision: 1 # raise it with every change of this file
@@ -189,6 +204,34 @@ Its image copies the worker, as [`tools/scene/Dockerfile`](tools/scene/Dockerfil
 [`compose.yaml`](deploy/compose/compose.yaml) or in the chart's [`tools`](deploy/chart/values.yaml). A tool stays listed
 after its workers are gone; to retire it, delete its rows from the table `tools`.
 
+### What the two text tools are made of
+
+Both run on a CPU. Each image pins what it downloads, by commit or digest.
+
+| Tool | Built on | Licence of the code | Licence of the weights |
+| --- | --- | --- | --- |
+| [`transcribe`](tools/transcribe) | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) 1.9.6 with Whisper tiny from [`ggerganov/whisper.cpp`](https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1) | MIT | MIT |
+| [`pdf-text`](tools/pdf-text) | [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) 5.16.0 with PDFium | Apache 2.0 or BSD 3-Clause | no model |
+
+The recording the tests transcribe, [`test/data/jfk.wav`](test/data/jfk.wav), is the public-domain sample from the
+whisper.cpp repository.
+
+### From Python
+
+[`sdk/python/millrace.py`](sdk/python/millrace.py) is the side a tool is written with, and
+[`millrace_client.py`](sdk/python/millrace_client.py) is the side that uses the service. Both need only the standard
+library.
+
+```python
+import millrace_client
+
+mill = millrace_client.Client("http://localhost:58080", "millrace-dev-key")
+job = mill.run("pdf-text", ["paper.pdf"])          # uploads, submits, waits
+mill.download(job["outputs"][0], "paper.txt")
+```
+
+The same client submits and follows pipeline runs, and `verify_webhook` checks a delivery's signature.
+
 ## Load
 
 Three `panorama` workers, two small photos a job, one minute at each rate. Everything, the load generator included, shares one
@@ -211,7 +254,7 @@ The [Record workflow](.github/workflows/record.yml) makes these numbers and the 
 | `internal/store`, `internal/relay`, `internal/worker` | jobs and outbox, the relay, leases and retries |
 | `internal/tool`, `sdk/python` | `tool.yaml`, how a tool is run, the helper for tools in Python |
 | `internal/api`, `internal/access`, `client`, `cmd/millctl` | the HTTP API and `/mcp`, keys and limits, a Go client, the command line |
-| `tools` | the two tools |
+| `tools` | the four tools |
 | `deploy` | Compose, the Helm chart, a kind cluster, alerts and their tests |
 | `test` | end-to-end tests and a load test |
 | `demo` | the replay page, its recordings and the program that makes them |
