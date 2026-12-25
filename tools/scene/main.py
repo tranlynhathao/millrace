@@ -131,7 +131,11 @@ class Model:
 
 def run(model: Model, params: dict, inputs: list[Path], out: Path) -> dict:
     photos = load(inputs)
+    print(f"{len(photos)} photos of {photos.shape[2]}x{photos.shape[1]} pixels")
+    millrace.progress(10)
     depth, to_camera, lens = model.see(photos)
+    print("depths and camera positions found")
+    millrace.progress(70)
     points, poses = place(depth, to_camera, lens)
     keep = np.flatnonzero(solid(depth))
     if len(keep) == 0:

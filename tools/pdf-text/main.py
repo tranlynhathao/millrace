@@ -17,6 +17,7 @@ def run(params, inputs, out):
         if first > pages:
             raise millrace.Refused("no_such_page", f"the file has {pages} pages")
         last = min(pages, first - 1 + params["max_pages"])
+        print(f"{pages} pages, reading {first} to {last}")
         texts, characters = [], 0
         for number in range(first - 1, last):
             page = document[number]
@@ -26,6 +27,7 @@ def run(params, inputs, out):
             if characters > MOST_CHARACTERS:
                 raise millrace.Refused("too_much_text", f"more than {MOST_CHARACTERS} characters")
             texts.append(text)
+            millrace.progress(100 * len(texts) / (last - first + 1))
     (out / "text.txt").write_text("\f".join(texts), encoding="utf-8", errors="replace")
     return {"pages": pages, "read": len(texts), "characters": characters}
 

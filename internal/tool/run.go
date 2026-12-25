@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -25,6 +26,59 @@ type Request struct {
 	Params json.RawMessage `json:"params"`
 	Inputs []string        `json:"inputs"`
 	Out    string          `json:"out"`
+
+	// Say is given each line the program writes about the job while it runs,
+	// and Progress how far it says it is, in percent. Both may be nil.
+	Say      func(string) `json:"-"`
+	Progress func(int)    `json:"-"`
+}
+
+// progressLine is how a command says how far it is, on its error output.
+const progressLine = "millrace:progress "
+
+// hear takes one line of a program's error output.
+func (r *Request) hear(line string) {
+	if rest, ok := strings.CutPrefix(line, progressLine); ok {
+		if percent, err := strconv.ParseFloat(strings.TrimSpace(rest), 64); err == nil && r.Progress != nil {
+			r.Progress(int(percent))
+			return
+		}
+	}
+	if r.Say != nil {
+		r.Say(line)
+	}
+}
+
+// lines gives what is written to it to hear, one line at a time. A carriage
+// return ends a line too: progress bars use it.
+type lines struct {
+	hear func(string)
+	rest []byte
+}
+
+func (l *lines) Write(p []byte) (int, error) {
+	l.rest = append(l.rest, p...)
+	for {
+		i := bytes.IndexAny(l.rest, "\r\n")
+		if i < 0 {
+			break
+		}
+		if i > 0 {
+			l.hear(string(l.rest[:i]))
+		}
+		l.rest = l.rest[i+1:]
+	}
+	if len(l.rest) > maxReply { // a line without an end
+		l.flush()
+	}
+	return len(p), nil
+}
+
+func (l *lines) flush() {
+	if len(l.rest) > 0 {
+		l.hear(string(l.rest))
+		l.rest = nil
+	}
 }
 
 // Error is a job that failed. A final one is the job's own fault and must not
@@ -101,8 +155,10 @@ func (c command) Run(ctx context.Context, r Request) (json.RawMessage, error) {
 	cmd := c.tool.process(limited, argv)
 	var stdout, stderr tail
 	stdout.keep, stderr.keep = maxReply, 500
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	said := &lines{hear: r.hear}
+	cmd.Stdout, cmd.Stderr = &stdout, io.MultiWriter(&stderr, said)
 	err = cmd.Run()
+	said.flush()
 	if stopped := interrupted(ctx, limited, c.tool); stopped != nil {
 		return nil, stopped
 	}
@@ -160,7 +216,10 @@ func expand(argv []string, r Request) ([]string, error) {
 // server keeps the program running and gives it one job after another, as
 // lines of JSON: first the program says {"ready": true}, then it answers each
 // Request on its input with {"result": {...}} or
-// {"error": {"kind": "...", "message": "...", "final": true}}.
+// {"error": {"kind": "...", "message": "...", "final": true}}. Before that it
+// may send {"log": "a line"} and {"progress": 40} about the job. Its error
+// output goes to the worker's log only: a line that came late there could not
+// be told from the next job's.
 type server struct {
 	tool   *Tool
 	cancel context.CancelFunc // nil when nothing runs
@@ -171,9 +230,11 @@ type server struct {
 }
 
 type reply struct {
-	Ready  bool            `json:"ready"`
-	Result json.RawMessage `json:"result"`
-	Error  *struct {
+	Ready    bool            `json:"ready"`
+	Log      *string         `json:"log"`
+	Progress *float64        `json:"progress"`
+	Result   json.RawMessage `json:"result"`
+	Error    *struct {
 		Kind    string `json:"kind"`
 		Message string `json:"message"`
 		Final   bool   `json:"final"`
@@ -264,6 +325,15 @@ func (s *server) Run(ctx context.Context, r Request) (json.RawMessage, error) {
 		written <- err
 	}()
 	got, err := s.answer(limited)
+	for err == nil && (got.Log != nil || got.Progress != nil) && got.Result == nil && got.Error == nil {
+		if got.Log != nil && r.Say != nil {
+			r.Say(*got.Log)
+		}
+		if got.Progress != nil && r.Progress != nil {
+			r.Progress(int(*got.Progress))
+		}
+		got, err = s.answer(limited)
+	}
 	if err == nil && got.Result == nil && got.Error == nil {
 		err = errors.New("the answer has neither a result nor an error")
 	}

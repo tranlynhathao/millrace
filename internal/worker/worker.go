@@ -204,14 +204,44 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		defer close(heartbeatDone)
 		w.heartbeat(runCtx, cancelRun, &lost, msg, job)
 	}()
-	done, runErr := w.execute(runCtx, log, runner, job)
+	out := w.jobLog(log, job.ID, job.Epoch, w.dir(job))
+	out.note("attempt %d on %s", job.Attempts, w.ID)
+	out.flush(runCtx)
+	followDone := make(chan struct{})
+	go func() {
+		defer close(followDone)
+		out.follow(runCtx)
+	}()
+	done, runErr := w.execute(runCtx, log, runner, job, out)
 	cancelRun()
 	<-heartbeatDone
+	<-followDone
 
 	// Outcomes are written even when the worker is stopping.
 	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	var failure *tool.Error
+	switch {
+	case lost.Load():
+	case ctx.Err() != nil:
+		out.note("handed back unfinished: the worker is stopping")
+	case runErr == nil && done.CachedFrom != nil:
+		out.note("done before: the result of job %s", done.CachedFrom)
+		out.advance(100)
+	case runErr == nil:
+		out.note("succeeded in %s", time.Since(*job.StartedAt).Round(time.Millisecond))
+		out.advance(100)
+	case errors.As(runErr, &failure) && failure.Final:
+		out.note("failed: %s: %s", failure.Kind, short(failure.Message))
+	default:
+		kind := "transient"
+		if errors.As(runErr, &failure) {
+			kind = failure.Kind
+		}
+		out.note("attempt failed: %s: %s", kind, publicMessage(kind))
+	}
+	out.end(finish) // before the outcome, so that a finished job's log is whole
+	failure = nil
 	switch {
 	case lost.Load():
 		log.Warn("lease lost: another worker took the job over")
@@ -299,9 +329,15 @@ func (w *Worker) heartbeat(ctx context.Context, cancel context.CancelFunc, lost 
 	}
 }
 
+// dir is where an attempt at a job keeps its files.
+func (w *Worker) dir(job jobs.Job) string {
+	return filepath.Join(w.WorkDir, fmt.Sprintf("%s-%d", job.ID, job.Epoch))
+}
+
 // execute downloads the inputs, runs the tool and uploads what it made, unless
 // the same work was done before and the job may use that.
-func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runner, job jobs.Job) (store.Done, error) {
+func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runner, job jobs.Job,
+	out *jobLog) (store.Done, error) {
 	var none store.Done
 	// The job may have been accepted for another revision of the tool.
 	params, err := w.Tool.CheckParams(job.Params)
@@ -311,8 +347,9 @@ func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runn
 	if err != nil {
 		return none, &tool.Error{Final: true, Kind: "invalid_job", Message: err.Error()}
 	}
-	dir := filepath.Join(w.WorkDir, fmt.Sprintf("%s-%d", job.ID, job.Epoch))
-	request := tool.Request{Params: params, Inputs: make([]string, len(job.Inputs)), Out: filepath.Join(dir, "out")}
+	dir := w.dir(job)
+	request := tool.Request{Params: params, Inputs: make([]string, len(job.Inputs)), Out: filepath.Join(dir, "out"),
+		Say: out.say, Progress: out.advance}
 	if err := os.MkdirAll(request.Out, 0o700); err != nil {
 		return none, err
 	}

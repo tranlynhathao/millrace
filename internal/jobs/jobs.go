@@ -106,3 +106,11 @@ type Message struct {
 // Subject is the queue subject of a tool's jobs. Each tool has a queue of its
 // own, so a slow one cannot hold up the others.
 func Subject(tool string) string { return "jobs." + tool }
+
+// LogLine is one line of what a job's program wrote.
+type LogLine struct {
+	ID      int64     `json:"id"`
+	Attempt int       `json:"attempt"`
+	At      time.Time `json:"at"`
+	Text    string    `json:"text"`
+}

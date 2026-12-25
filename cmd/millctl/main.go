@@ -29,6 +29,7 @@ import (
 const usage = `usage: millctl tools
        millctl run <tool> [-<parameter> value ...] [-to folder] file ...
        millctl run <tool> -h      show a tool's parameters
+       millctl logs <job>         what a job's program wrote
        millctl pipeline apply <file> | list | run <name> file ... | status <run> | retry <run>
        millctl tool new <name> [-lang python|go|shell] | test <folder> [file ...]
        millctl mcp [-root folder] serve the tools to an AI agent on standard input and output
@@ -82,6 +83,15 @@ func run(ctx context.Context, args []string) error {
 		return key(ctx, c, args[1:])
 	case "webhook":
 		return webhook(ctx, c, args[1:])
+	case "logs":
+		if len(args) != 2 {
+			return errors.New("use `millctl logs <job>`")
+		}
+		lines, _, err := c.Log(ctx, args[1], 0)
+		for _, l := range lines {
+			fmt.Println(l.Text)
+		}
+		return err
 	case "audit":
 		return auditLog(ctx, c, args[1:])
 	}

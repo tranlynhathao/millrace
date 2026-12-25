@@ -23,6 +23,7 @@ import (
 
 	"github.com/tranlynhathao/millrace/internal/access"
 	"github.com/tranlynhathao/millrace/internal/blob"
+	"github.com/tranlynhathao/millrace/internal/console"
 	"github.com/tranlynhathao/millrace/internal/hooks"
 	"github.com/tranlynhathao/millrace/internal/jobs"
 	"github.com/tranlynhathao/millrace/internal/obs"
@@ -87,6 +88,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.Handle("/mcp", s.mcpHandler())
+	mux.Handle("GET /console/", http.StripPrefix("/console", console.Handler()))
+	mux.Handle("GET /{$}", http.RedirectHandler("/console/", http.StatusFound))
 	mux.Handle("GET /v1/me", s.authed("", s.me))
 	mux.Handle("GET /v1/tools", s.authed("", s.listTools))
 	mux.Handle("GET /v1/tools/{name}", s.authed("", s.getTool))
@@ -94,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /v1/jobs", s.authed(access.Submit, s.createJob))
 	mux.Handle("GET /v1/jobs", s.authed(access.Read, s.listJobs))
 	mux.Handle("GET /v1/jobs/{id}", s.authed(access.Read, s.getJob))
+	mux.Handle("GET /v1/jobs/{id}/log", s.authed(access.Read, s.getJobLog))
 	mux.Handle("GET /v1/pipelines", s.authed("", s.listPipelines))
 	mux.Handle("GET /v1/pipelines/{name}", s.authed("", s.getPipeline))
 	mux.Handle("POST /v1/pipelines", s.authed(access.Admin, s.applyPipeline))
@@ -420,6 +424,29 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "1")
 	}
 	writeJSON(w, http.StatusOK, s.view(r.Context(), job))
+}
+
+// getJobLog returns the lines that follow ?after=, the id of the last one read.
+func (s *Server) getJobLog(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		problem(w, http.StatusNotFound, "no such job", "")
+		return
+	}
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64) // 0, the start, when unreadable
+	lines, progress, err := s.Store.JobLog(r.Context(), principal(r).Project.ID, id, max(after, 0), 1000)
+	if errors.Is(err, store.ErrNotFound) {
+		problem(w, http.StatusNotFound, "no such job", "")
+		return
+	}
+	if err != nil {
+		s.unavailable(w, err)
+		return
+	}
+	if lines == nil {
+		lines = []jobs.LogLine{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "progress": progress})
 }
 
 type jobView struct {

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Usage: run.sh <language> <folder for the results> <recording>
 set -u
+echo "transcribing with Whisper tiny" >&2
 said=$(whisper-cli -m /tool/ggml-tiny.bin -l "$1" -np -otxt -osrt -of "$2/transcript" -f "$3" 2>&1)
 status=$?
 # whisper-cli can end well without having read anything.

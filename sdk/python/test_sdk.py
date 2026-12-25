@@ -18,7 +18,8 @@ TOOL = """
 import millrace
 
 def run(params, inputs, out):
-    print("libraries print, and that must not reach the worker")
+    print("libraries print, and that must not reach the worker as an answer")
+    millrace.progress(40)
     if params["refuse"]:
         raise millrace.Refused("no_good", "not this one")
     return {"files": len(inputs)}
@@ -47,8 +48,10 @@ class Tests(unittest.TestCase):
                                   capture_output=True, text=True, env={"PYTHONPATH": str(HERE)}, check=True)
         said = [json.loads(line) for line in done.stdout.splitlines()]
         self.assertEqual(said[0], {"ready": True})
-        self.assertEqual(said[1], {"result": {"files": 1}})
-        self.assertEqual(said[2]["error"], {"kind": "no_good", "message": "not this one", "final": True})
+        self.assertEqual(said[1], {"log": "libraries print, and that must not reach the worker as an answer"})
+        self.assertEqual(said[2], {"progress": 40})
+        self.assertEqual(said[3], {"result": {"files": 1}})
+        self.assertEqual(said[-1]["error"], {"kind": "no_good", "message": "not this one", "final": True})
 
     def test_the_client_reports_a_problem(self):
         server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)

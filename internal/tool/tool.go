@@ -255,3 +255,6 @@ func (t *Tool) CheckInputs(n int) error {
 	}
 	return nil
 }
+
+// Dir is the folder the manifest was loaded from.
+func (t *Tool) Dir() string { return t.dir }

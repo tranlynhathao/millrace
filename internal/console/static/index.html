@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Millrace console</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 3h5v5h4v5h5' fill='none' stroke='%230b7285' stroke-width='3'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="app.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#jobs">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h5v5h4v5h5" /></svg>
+        Millrace
+      </a>
+      <span id="project" class="chip" hidden></span>
+      <nav id="tabs" aria-label="Sections" hidden></nav>
+      <button type="button" id="out" class="quiet" hidden>Sign out</button>
+    </header>
+    <p id="notice" role="alert" hidden></p>
+    <main id="view">
+      <noscript>The console needs JavaScript.</noscript>
+    </main>
+  </body>
+</html>

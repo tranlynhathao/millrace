@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -253,4 +254,23 @@ func (c *Client) Download(ctx context.Context, o Output, w io.Writer) error {
 	}
 	_, err = io.Copy(w, resp.Body)
 	return err
+}
+
+// LogLine is one line of what a job's program wrote.
+type LogLine struct {
+	ID      int64     `json:"id"`
+	Attempt int       `json:"attempt"`
+	At      time.Time `json:"at"`
+	Text    string    `json:"text"`
+}
+
+// Log returns the lines of a job that follow the line after (0 for all), and
+// how far the job says it is, in percent.
+func (c *Client) Log(ctx context.Context, job string, after int64) ([]LogLine, int, error) {
+	var resp struct {
+		Lines    []LogLine
+		Progress int
+	}
+	err := c.call(ctx, http.MethodGet, fmt.Sprintf("/v1/jobs/%s/log?after=%d", url.PathEscape(job), after), nil, nil, &resp)
+	return resp.Lines, resp.Progress, err
 }

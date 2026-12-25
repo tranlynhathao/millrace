@@ -63,7 +63,8 @@ func Check(ctx context.Context, w io.Writer, trial Trial) error {
 		return err
 	}
 	defer os.RemoveAll(work)
-	request := tool.Request{Params: params, Inputs: make([]string, len(trial.Files))}
+	request := tool.Request{Params: params, Inputs: make([]string, len(trial.Files)),
+		Say: func(line string) { fmt.Fprintf(w, "log   %s\n", line) }}
 	for i, name := range trial.Files {
 		// A worker gives the files names of its own, ending by their kind.
 		ending, err := t.Kind(name)

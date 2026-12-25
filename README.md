@@ -61,6 +61,17 @@ millctl run pdf-text paper.pdf                       # writes text.txt
 `make kind` installs the Helm chart in a local cluster, where KEDA adds workers as the queue grows, and
 `make kind-e2e` checks it. `make help` lists the rest.
 
+## Console
+
+The API serves a page at `http://localhost:58080`; paste a key into it (`millrace-dev-key` after `make up`). It shows
+jobs as they run, with their log, progress and result files, the tools, pipelines and their runs as graphs, and, to a
+key with the scope admin, the keys and the audit log. It is three static files in the API binary and calls the same API
+as every other client. The key stays in the browser tab.
+
+A job's log is what its program writes: a command's error output, or, from a tool that stays running, what its function
+prints (`millrace.progress(40)` moves the bar). Anyone with a key that reads the project's jobs can read it, so a tool
+should not print what they must not see. `millctl logs <job>` prints it too.
+
 ## Pipelines
 
 A `pipeline.yaml` names steps that are tools, where a file one step makes is another's input. Steps that do not need
@@ -252,6 +263,7 @@ The [Record workflow](.github/workflows/record.yml) makes these numbers and the 
 | Path | What |
 |---|---|
 | `internal/store`, `internal/relay`, `internal/worker` | jobs and outbox, the relay, leases and retries |
+| `internal/console` | the page the API serves |
 | `internal/tool`, `sdk/python` | `tool.yaml`, how a tool is run, the helper for tools in Python |
 | `internal/api`, `internal/access`, `client`, `cmd/millctl` | the HTTP API and `/mcp`, keys and limits, a Go client, the command line |
 | `tools` | the four tools |

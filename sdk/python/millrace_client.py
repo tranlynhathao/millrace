@@ -73,6 +73,10 @@ class Client:
     def job(self, job_id: str) -> dict[str, Any]:
         return self._call("GET", "/v1/jobs/" + urllib.parse.quote(job_id, safe=""))
 
+    def log(self, job_id: str, after: int = 0) -> dict[str, Any]:
+        """The lines a job wrote after the line with that id, and its progress."""
+        return self._call("GET", f"/v1/jobs/{urllib.parse.quote(job_id, safe='')}/log?after={after}")
+
     def submit_run(self, pipeline: str, inputs: list[str], params: dict[str, Any] | None = None,
                    idempotency_key: str | None = None) -> dict[str, Any]:
         body = {"pipeline": pipeline, "inputs": inputs, "params": params or {}}
