@@ -11,6 +11,7 @@
     <script type="module" src="scene.js"></script>
     <script type="module" src="pipeline.js"></script>
     <script type="module" src="fair.js"></script>
+    <script type="module" src="approval.js"></script>
   </head>
   <body>
     <header>
@@ -95,6 +96,26 @@
           <li class="b">team B's job</li>
         </ul>
         <p id="fair-source"></p>
+      </section>
+
+      <section class="approval" aria-labelledby="asked">
+        <h2 id="asked">An agent's run stops for a person</h2>
+        <p>
+          An agent starts a pipeline over MCP. Before the text of a PDF goes on to an index, somebody has to say yes,
+          and the agent's key cannot.
+        </p>
+        <ol class="flow">
+          <li data-step="text"><b>text</b><span>pdf-text takes the text out</span><small></small><q id="extract"></q></li>
+          <li data-step="check" class="person"><b>check</b><span>a person decides</span><small></small><q id="question"></q></li>
+          <li data-step="vector"><b>vector</b><span>embed turns the text into numbers</span><small></small></li>
+        </ol>
+        <dl>
+          <dt>What the agent read while it waited</dt>
+          <dd id="told"></dd>
+          <dt>What the agent got when it tried to say yes itself</dt>
+          <dd id="refused"></dd>
+        </dl>
+        <p id="approved"></p>
       </section>
 
       <section class="pipeline" aria-labelledby="steps">
