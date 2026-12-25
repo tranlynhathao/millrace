@@ -30,6 +30,7 @@ jobs:
             for try in 1 2 3 4; do go run ./demo/record -out runs $scenario && break; test $try != 4; done
           done
       - run: go run ./demo/record -out runs scene
+      - run: go run ./demo/record -out runs approval
       - name: Look at the console in a browser
         run: |
           MILLRACE_KEY=millrace-dev-key go run ./cmd/millctl run pdf-text test/data/mill.pdf
