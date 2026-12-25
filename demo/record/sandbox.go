@@ -65,7 +65,7 @@ func recordSandbox(ctx context.Context, out string) error {
 	}
 	defer session.Close()
 	got, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "run-python",
-		Arguments: map[string]any{"code": agentCode, "files": files, "wait_seconds": 50}})
+		Arguments: map[string]any{"code": agentCode, "files": []map[string]string{{"key": files[0]}}, "wait_seconds": 50}})
 	if err != nil {
 		return err
 	}
