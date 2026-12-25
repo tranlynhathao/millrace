@@ -38,6 +38,9 @@ type Tool struct {
 	Run     Run                           `json:"run"`
 	// Projects, when given, are the only projects that see and use the tool.
 	Projects []string `json:"projects,omitempty"`
+	// Cache false says that the same inputs need not give the same outputs, so
+	// an earlier result must not stand in for a run.
+	Cache *bool `json:"cache,omitempty"`
 
 	dir    string // where the manifest is; the program starts there
 	params *jsonschema.Resolved
@@ -203,12 +206,16 @@ func (t *Tool) check() error {
 }
 
 // Schema is the JSON Schema of the parameters together.
-func (t *Tool) Schema() *jsonschema.Schema {
+func (t *Tool) Schema() *jsonschema.Schema { return ParamsSchema(t.Params) }
+
+// ParamsSchema makes one schema of an object from a schema for each parameter.
+// A parameter without a default must be given.
+func ParamsSchema(params map[string]*jsonschema.Schema) *jsonschema.Schema {
 	s := &jsonschema.Schema{Type: "object", Properties: map[string]*jsonschema.Schema{},
 		AdditionalProperties: &jsonschema.Schema{Not: &jsonschema.Schema{}}}
-	for _, name := range slices.Sorted(maps.Keys(t.Params)) {
-		s.Properties[name] = t.Params[name].CloneSchemas()
-		if t.Params[name].Default == nil {
+	for _, name := range slices.Sorted(maps.Keys(params)) {
+		s.Properties[name] = params[name].CloneSchemas()
+		if params[name].Default == nil {
 			s.Required = append(s.Required, name)
 		}
 	}
@@ -218,6 +225,11 @@ func (t *Tool) Schema() *jsonschema.Schema {
 // CheckParams returns params with the defaults filled in, or says what is
 // wrong with them.
 func (t *Tool) CheckParams(params json.RawMessage) (json.RawMessage, error) {
+	return CheckValues(t.params, params)
+}
+
+// CheckValues checks an object of parameters against a resolved ParamsSchema.
+func CheckValues(schema *jsonschema.Resolved, params json.RawMessage) (json.RawMessage, error) {
 	values := map[string]any{}
 	if len(params) > 0 {
 		if err := json.Unmarshal(params, &values); err != nil {
@@ -227,10 +239,10 @@ func (t *Tool) CheckParams(params json.RawMessage) (json.RawMessage, error) {
 	if values == nil { // a literal null
 		values = map[string]any{}
 	}
-	if err := t.params.ApplyDefaults(&values); err != nil {
+	if err := schema.ApplyDefaults(&values); err != nil {
 		return nil, err
 	}
-	if err := t.params.Validate(values); err != nil {
+	if err := schema.Validate(values); err != nil {
 		return nil, err
 	}
 	return json.Marshal(values)

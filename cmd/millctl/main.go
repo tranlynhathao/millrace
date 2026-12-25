@@ -29,6 +29,7 @@ import (
 const usage = `usage: millctl tools
        millctl run <tool> [-<parameter> value ...] [-to folder] file ...
        millctl run <tool> -h      show a tool's parameters
+       millctl pipeline apply <file> | list | run <name> file ... | status <run> | retry <run>
        millctl mcp [-root folder] serve the tools to an AI agent on standard input and output
        millctl project list | create <name> | limits <name> [-rate n] [-running n] [-daily n]
        millctl key list | create <name> [-scopes submit,read,admin] [-expires 720h] | revoke <id>
@@ -66,6 +67,8 @@ func run(ctx context.Context, args []string) error {
 		return list(ctx, c)
 	case "run":
 		return runTool(ctx, c, args[1:])
+	case "pipeline":
+		return pipelines(ctx, c, args[1:])
 	case "mcp":
 		return serveMCP(ctx, c, args[1:])
 	case "project":

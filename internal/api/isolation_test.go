@@ -305,7 +305,7 @@ func TestLimits(t *testing.T) {
 	if !ok1 || !ok2 || ok3 {
 		t.Fatalf("claims under a limit of 2 went %v %v %v", ok1, ok2, ok3)
 	}
-	if _, err := s.store.Succeed(t.Context(), ids[0], first, nil, nil); err != nil {
+	if _, err := s.store.Succeed(t.Context(), ids[0], first, store.Done{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := claim(2); !ok {

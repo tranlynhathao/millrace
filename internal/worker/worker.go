@@ -9,9 +9,11 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"math/rand/v2"
 	"os"
@@ -21,6 +23,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/nats-io/nats.go/jetstream"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -201,7 +204,7 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		defer close(heartbeatDone)
 		w.heartbeat(runCtx, cancelRun, &lost, msg, job)
 	}()
-	result, outputs, runErr := w.execute(runCtx, log, runner, job)
+	done, runErr := w.execute(runCtx, log, runner, job)
 	cancelRun()
 	<-heartbeatDone
 
@@ -221,7 +224,7 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		log.Info("handed back unfinished")
 		count("released")
 	case runErr == nil:
-		if ok, err := w.Store.Succeed(finish, job.ID, job.Epoch, result, outputs); err != nil {
+		if ok, err := w.Store.Succeed(finish, job.ID, job.Epoch, done); err != nil {
 			log.Error("record success", "err", err)
 			_ = msg.NakWithDelay(5 * time.Second)
 			return
@@ -296,20 +299,22 @@ func (w *Worker) heartbeat(ctx context.Context, cancel context.CancelFunc, lost 
 	}
 }
 
-// execute downloads the inputs, runs the tool and uploads what it made.
-func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runner, job jobs.Job) (json.RawMessage, []jobs.Output, error) {
+// execute downloads the inputs, runs the tool and uploads what it made, unless
+// the same work was done before and the job may use that.
+func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runner, job jobs.Job) (store.Done, error) {
+	var none store.Done
 	// The job may have been accepted for another revision of the tool.
 	params, err := w.Tool.CheckParams(job.Params)
 	if err == nil {
 		err = w.Tool.CheckInputs(len(job.Inputs))
 	}
 	if err != nil {
-		return nil, nil, &tool.Error{Final: true, Kind: "invalid_job", Message: err.Error()}
+		return none, &tool.Error{Final: true, Kind: "invalid_job", Message: err.Error()}
 	}
 	dir := filepath.Join(w.WorkDir, fmt.Sprintf("%s-%d", job.ID, job.Epoch))
 	request := tool.Request{Params: params, Inputs: make([]string, len(job.Inputs)), Out: filepath.Join(dir, "out")}
 	if err := os.MkdirAll(request.Out, 0o700); err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	defer os.RemoveAll(dir)
 
@@ -335,14 +340,33 @@ func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runn
 	})
 	done(err)
 	if err != nil {
-		return nil, nil, err
+		return none, err
+	}
+
+	key, err := w.cacheKey(params, request.Inputs)
+	if err != nil {
+		return none, err
+	}
+	if job.Cache && key != nil {
+		if hit, ok := w.cached(ctx, log, job.Project, key); ok {
+			return store.Done{Result: hit.Result, Outputs: hit.Outputs, CacheKey: key, CachedFrom: &hit.Job}, nil
+		}
 	}
 
 	runCtx, done := w.stage(ctx, "run", took)
+	if job.Timeout > 0 {
+		var cancel context.CancelFunc
+		runCtx, cancel = context.WithTimeout(runCtx, job.Timeout)
+		defer cancel()
+	}
 	result, err := runner.Run(runCtx, request)
+	// The step's own time ran out, not the worker's: that is a timeout.
+	if err != nil && ctx.Err() == nil && errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+		err = &tool.Error{Kind: "timeout", Message: fmt.Sprintf("ran longer than %s", job.Timeout)}
+	}
 	done(err)
 	if err != nil {
-		return nil, nil, err
+		return none, err
 	}
 
 	uploadCtx, done := w.stage(ctx, "upload", took)
@@ -363,10 +387,60 @@ func (w *Worker) execute(ctx context.Context, log *slog.Logger, runner tool.Runn
 	})
 	done(err)
 	if err != nil {
-		return nil, nil, err
+		return none, err
 	}
 	log.Info("executed", "ms", took)
-	return result, outputs, nil
+	return store.Done{Result: result, Outputs: outputs, CacheKey: key}, nil
+}
+
+// cacheKey says what a result is of: the tool and its revision, the parameters
+// and the content of the files. It is nil for a tool that is not repeatable.
+func (w *Worker) cacheKey(params json.RawMessage, files []string) ([]byte, error) {
+	if w.Tool.Cache != nil && !*w.Tool.Cache {
+		return nil, nil
+	}
+	sums := make([][]byte, len(files))
+	err := each(len(files), func(i int) error {
+		f, err := os.Open(files[i])
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		h := sha256.New()
+		if _, err := io.Copy(h, f); err != nil {
+			return err
+		}
+		sums[i] = h.Sum(nil)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	b, err := json.Marshal([]any{w.Tool.Name, w.Tool.Revision, params, sums})
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(b)
+	return sum[:], nil
+}
+
+// cached finds an earlier job of the project that did this work and whose files
+// are still there.
+func (w *Worker) cached(ctx context.Context, log *slog.Logger, project uuid.UUID, key []byte) (store.CacheHit, bool) {
+	hit, err := w.Store.Cached(ctx, project, key)
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			log.Warn("cache", "err", err) // the work is done again, which is always right
+		}
+		return hit, false
+	}
+	for _, o := range hit.Outputs {
+		if _, err := w.Blob.Size(ctx, o.Key); err != nil {
+			return hit, false
+		}
+	}
+	log.Info("cache hit", "from", hit.Job)
+	return hit, true
 }
 
 // each calls do for 0 to n-1 at once and returns the first error by number.

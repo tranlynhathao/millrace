@@ -57,6 +57,25 @@ millctl run scene -points 500000 room1.jpg room2.jpg # writes scene.glb
 `make kind` installs the Helm chart in a local cluster, where KEDA adds workers as the queue grows, and
 `make kind-e2e` checks it. `make help` lists the rest.
 
+## Pipelines
+
+A `pipeline.yaml` names steps that are tools, where a file one step makes is another's input. Steps that do not need
+each other run side by side. [`examples/rooms.yaml`](examples/rooms.yaml) stitches two sides of a place and rebuilds it
+in 3D from the two pictures:
+
+```sh
+millctl pipeline apply examples/rooms.yaml
+millctl pipeline run rooms left1.jpg left2.jpg right1.jpg right2.jpg
+millctl pipeline retry <run>   # after a failure: only the steps that failed, and what waits for them
+```
+
+- Each step is a job, so it has a job's guarantees. The next steps are created in the same transaction that records a
+  step's result: there is no separate scheduler to die in between.
+- A step can set `attempts`, a `timeout` and `after`. A run that fails keeps what succeeded.
+- A step whose tool, revision, parameters and input bytes were seen before in the project takes the earlier result, and
+  the run shows it as a cache hit. `cache: false` on a step, or in a tool's manifest, turns that off. A job submitted on
+  its own uses the cache only when it asks to with `"cache": true`.
+
 ## Projects and keys
 
 Every API key belongs to a project, and a project sees only its own jobs, files, keys and audit log. A key has the

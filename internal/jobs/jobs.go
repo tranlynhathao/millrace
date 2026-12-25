@@ -38,6 +38,9 @@ type Spec struct {
 	Tool   string          `json:"tool"`
 	Params json.RawMessage `json:"params"`
 	Inputs []string        `json:"inputs"` // object keys of the caller's uploads
+	// Cache lets an earlier result of the same work stand in for this one. The
+	// steps of a pipeline do so unless they say otherwise.
+	Cache bool `json:"cache,omitempty"`
 }
 
 // CheckOwner makes sure every input is an upload under the caller's own prefix.
@@ -73,6 +76,10 @@ type Job struct {
 	Owner   uuid.UUID `json:"-"` // the key that submitted it
 	Project uuid.UUID `json:"-"`
 	Spec
+	Run         *uuid.UUID      `json:"run,omitempty"` // the pipeline run it is a step of
+	Step        string          `json:"step,omitempty"`
+	CachedFrom  *uuid.UUID      `json:"cached_from,omitempty"`   // the job whose result this is
+	Timeout     time.Duration   `json:"-"`                       // of one attempt; 0 is the tool's
 	Revision    int             `json:"tool_revision,omitempty"` // of the tool that last ran it
 	State       State           `json:"state"`
 	Attempts    int             `json:"attempts"`

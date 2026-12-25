@@ -1,0 +1,17 @@
+# Two parts of a place are stitched side by side, then both pictures go to the
+# 3D tool: millctl pipeline apply examples/rooms.yaml
+name: rooms
+revision: 1
+description: Stitches two sets of photos of a place and rebuilds it in 3D from the two pictures.
+inputs:
+  description: Four photos, two overlapping ones from each side.
+  min: 4
+  max: 4
+  types: [image/jpeg, image/png]
+params:
+  points: { type: integer, minimum: 1000, maximum: 2000000, default: 200000, description: Points of the 3D model. }
+steps:
+  - { id: left, tool: panorama, inputs: [$inputs.0, $inputs.1], params: { mode: crop } }
+  - { id: right, tool: panorama, inputs: [$inputs.2, $inputs.3], params: { mode: crop } }
+  - { id: scene, tool: scene, inputs: [left/panorama.jpg, right/panorama.jpg], params: { points: $params.points }, timeout: 5m }
+outputs: [left/panorama.jpg, right/panorama.jpg, scene/scene.glb]

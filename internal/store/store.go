@@ -182,10 +182,10 @@ func (s *Store) CreateJob(ctx context.Context, who access.Principal, idemKey str
 	project, owner := who.Project.ID, who.Key.ID
 	id := uuid.New()
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO jobs (id, owner, project_id, idempotency_key, request_hash, tool, params, inputs, max_attempts)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		INSERT INTO jobs (id, owner, project_id, idempotency_key, request_hash, tool, params, inputs, max_attempts, use_cache)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (owner, idempotency_key) DO NOTHING`,
-		id, owner, project, key, spec.Hash(), spec.Tool, spec.Params, spec.Inputs, maxAttempts)
+		id, owner, project, key, spec.Hash(), spec.Tool, spec.Params, spec.Inputs, maxAttempts, spec.Cache)
 	if err != nil {
 		return job, false, err
 	}
@@ -202,7 +202,7 @@ func (s *Store) CreateJob(ctx context.Context, who access.Principal, idemKey str
 		job, err = s.getJob(ctx, tx, project, id)
 		return job, false, err
 	}
-	if err := withinDay(ctx, tx, who); err != nil {
+	if err := withinDay(ctx, tx, who, 0); err != nil {
 		return job, false, err
 	}
 
@@ -225,10 +225,11 @@ func (s *Store) CreateJob(ctx context.Context, who access.Principal, idemKey str
 	return job, true, tx.Commit(ctx)
 }
 
-// withinDay refuses the job just inserted when it is one too many. It reads
+// withinDay refuses the jobs just inserted when they are too many, counting
+// for a run at least all its steps. It reads
 // the limits again under a lock on the project's row, so that requests which
 // arrive together are counted one after the other.
-func withinDay(ctx context.Context, tx pgx.Tx, who access.Principal) error {
+func withinDay(ctx context.Context, tx pgx.Tx, who access.Principal, steps int) error {
 	var most int
 	if err := tx.QueryRow(ctx, "SELECT jobs_per_day FROM projects WHERE id = $1", who.Project.ID).Scan(&most); err != nil {
 		return err
@@ -245,6 +246,14 @@ func withinDay(ctx context.Context, tx pgx.Tx, who access.Principal) error {
 		Scan(&ofProject, &ofKey); err != nil {
 		return err
 	}
+	if steps > 0 {
+		var created int
+		if err := tx.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE run_id IN (SELECT id FROM runs WHERE project_id = $1 AND created_at = now())",
+			who.Project.ID).Scan(&created); err != nil {
+			return err
+		}
+		ofProject, ofKey = ofProject+steps-created, ofKey+steps-created
+	}
 	switch {
 	case most > 0 && ofProject > most:
 		return ErrProjectLimit
@@ -260,16 +269,19 @@ type querier interface {
 
 const jobColumns = `id, owner, project_id, tool, coalesce(tool_revision, 0), params, inputs, state, attempts, max_attempts, epoch,
 	coalesce(worker, ''), result, coalesce(outputs, '[]'), coalesce(error_kind, ''), coalesce(error, ''), created_at, started_at, finished_at,
-	coalesce(greatest(0, extract(epoch FROM lease_until - now())), 0)::float8`
+	coalesce(greatest(0, extract(epoch FROM lease_until - now())), 0)::float8,
+	run_id, coalesce(step, ''), cached_from, timeout_ms, use_cache`
 
 func scanJob(row pgx.Row) (jobs.Job, error) {
 	var j jobs.Job
 	var state string
 	var params, result, outputs []byte
 	var leaseLeft float64
+	var timeout int64
 	err := row.Scan(&j.ID, &j.Owner, &j.Project, &j.Tool, &j.Revision, &params, &j.Inputs, &state, &j.Attempts, &j.MaxAttempts,
 		&j.Epoch, &j.Worker, &result, &outputs, &j.ErrorKind, &j.Error, &j.CreatedAt, &j.StartedAt, &j.FinishedAt,
-		&leaseLeft)
+		&leaseLeft, &j.Run, &j.Step, &j.CachedFrom, &timeout, &j.Cache)
+	j.Timeout = time.Duration(timeout) * time.Millisecond
 	if errors.Is(err, pgx.ErrNoRows) {
 		return j, ErrNotFound
 	}
@@ -372,16 +384,51 @@ func (s *Store) Extend(ctx context.Context, id uuid.UUID, epoch int64, lease tim
 	return tag.RowsAffected() == 1, err
 }
 
+// Done is what a successful attempt leaves behind.
+type Done struct {
+	Result     json.RawMessage
+	Outputs    []jobs.Output
+	CacheKey   []byte     // nil when the result must not stand in for another run
+	CachedFrom *uuid.UUID // the job the result was taken from
+}
+
 // Succeed records the result of an attempt. Like every update below it is
 // fenced by the claim's epoch: a worker whose lease was taken over cannot
-// overwrite the new owner's outcome.
-func (s *Store) Succeed(ctx context.Context, id uuid.UUID, epoch int64, result json.RawMessage, outputs []jobs.Output) (bool, error) {
-	files, err := json.Marshal(outputs)
+// overwrite the new owner's outcome. When the job is a step of a run, the
+// steps that waited for it are created in the same transaction.
+func (s *Store) Succeed(ctx context.Context, id uuid.UUID, epoch int64, done Done) (bool, error) {
+	files, err := json.Marshal(done.Outputs)
 	if err != nil {
 		return false, err
 	}
-	return s.finish(ctx, `UPDATE jobs SET state = 'succeeded', result = $3, outputs = $4, finished_at = now(),
-		lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, result, files)
+	_, ok, err := s.end(ctx, `UPDATE jobs SET state = 'succeeded', result = $3, outputs = $4, cache_key = $5,
+		cached_from = $6, finished_at = now(), lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'
+		RETURNING state::text, run_id`, id, epoch, done.Result, files, done.CacheKey, done.CachedFrom)
+	return ok, err
+}
+
+// end runs an update that may finish a job, and moves its run on.
+func (s *Store) end(ctx context.Context, sql string, args ...any) (state jobs.State, ok bool, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var to string
+		var run *uuid.UUID
+		err := tx.QueryRow(ctx, sql, args...).Scan(&to, &run)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		state, ok = jobs.State(to), true
+		if run == nil || !state.Terminal() {
+			return nil
+		}
+		return advance(ctx, tx, *run)
+	})
+	if err != nil {
+		return "", false, err
+	}
+	return state, ok, nil
 }
 
 // Fail ends an attempt that failed. A permanent failure (the request's fault)
@@ -389,8 +436,7 @@ func (s *Store) Succeed(ctx context.Context, id uuid.UUID, epoch int64, result j
 // ends it as dead once max_attempts attempts were made. It returns the state
 // the job is left in.
 func (s *Store) Fail(ctx context.Context, id uuid.UUID, epoch int64, permanent bool, kind, message string) (jobs.State, bool, error) {
-	var state string
-	err := s.pool.QueryRow(ctx, `
+	return s.end(ctx, `
 		UPDATE jobs SET
 			state = CASE WHEN $3 THEN 'failed'::job_state
 			             WHEN attempts >= max_attempts THEN 'dead'::job_state
@@ -398,11 +444,7 @@ func (s *Store) Fail(ctx context.Context, id uuid.UUID, epoch int64, permanent b
 			error_kind = $4, error = $5, lease_until = NULL, worker = NULL,
 			finished_at = CASE WHEN $3 OR attempts >= max_attempts THEN now() END
 		WHERE id = $1 AND epoch = $2 AND state = 'running'
-		RETURNING state`, id, epoch, permanent, kind, message).Scan(&state)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
-	}
-	return jobs.State(state), err == nil, err
+		RETURNING state::text, run_id`, id, epoch, permanent, kind, message)
 }
 
 // Release gives a job back to the queue without counting the attempt, for a
@@ -415,8 +457,10 @@ func (s *Store) Release(ctx context.Context, id uuid.UUID, epoch int64) (bool, e
 // Bury ends a job that was attempted too often, typically because each
 // attempt killed its worker before it could report.
 func (s *Store) Bury(ctx context.Context, id uuid.UUID, epoch int64, message string) (bool, error) {
-	return s.finish(ctx, `UPDATE jobs SET state = 'dead', error_kind = 'too_many_attempts', error = $3,
-		finished_at = now(), lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, message)
+	_, ok, err := s.end(ctx, `UPDATE jobs SET state = 'dead', error_kind = 'too_many_attempts', error = $3,
+		finished_at = now(), lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'
+		RETURNING state::text, run_id`, id, epoch, message)
+	return ok, err
 }
 
 func (s *Store) finish(ctx context.Context, sql string, args ...any) (bool, error) {

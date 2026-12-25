@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/tranlynhathao/millrace/internal/jobs"
+	"github.com/tranlynhathao/millrace/internal/store"
 )
 
 type withKey string
@@ -97,8 +98,8 @@ func (s *server) finish(id uuid.UUID, text string) {
 	}
 	key := "results/" + id.String() + "/1/out.txt"
 	_ = s.files.Put(s.t.Context(), key, []byte(text))
-	if _, err := s.store.Succeed(s.t.Context(), id, job.Epoch, nil,
-		[]jobs.Output{{Name: "out.txt", Type: "text/plain", Bytes: int64(len(text)), Key: key}}); err != nil {
+	if _, err := s.store.Succeed(s.t.Context(), id, job.Epoch, store.Done{
+		Outputs: []jobs.Output{{Name: "out.txt", Type: "text/plain", Bytes: int64(len(text)), Key: key}}}); err != nil {
 		s.t.Fatal(err)
 	}
 }
