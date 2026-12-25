@@ -149,7 +149,9 @@ manifests a newer one registered. CI upgrades from v0.4.0 under load, rolls back
   also found a real one: a worker late with its heartbeat could put a project over its limit of running jobs.
 - **Random faults.** [`test/chaos`](test/chaos) kills the API, workers, NATS and Postgres and cuts the network between
   them under load, then asks the database and the webhook receiver: did every accepted job end exactly once, was any
-  result changed afterwards, was every webhook heard, every approval counted once? @CHAOS@
+  result changed afterwards, was every webhook heard, every approval counted once? A
+  [30-minute run](https://github.com/tranlynhathao/millrace/actions/runs/51832104743) took 2,033 jobs and 185 pipeline
+  runs through 162 kills and pauses and 81 network cuts, and the answer was yes to each.
 
 ## Measured
 

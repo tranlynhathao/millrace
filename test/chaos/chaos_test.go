@@ -103,7 +103,7 @@ func cut(from, to string) (kind, what string, mend func()) {
 	pid, _ := docker("inspect", "-f", "{{.State.Pid}}", from)
 	address, _ := docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", to)
 	// One of the two may be down from an earlier fault: nothing passes between them.
-	if pid == "0" || address == "" {
+	if pid == "0" || net.ParseIP(address) == nil {
 		return "cut skipped", what, func() {}
 	}
 	rules := func(change string) error {
