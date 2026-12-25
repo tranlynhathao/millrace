@@ -1,0 +1,80 @@
+# Installs a published release the way a user would, building nothing: the chart
+# and images from ghcr.io into a throwaway cluster, millctl from the release.
+#   gh workflow run install.yml -f version=0.3.0
+name: Install
+
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: "Released version, without the v", required: true }
+
+permissions: { contents: read }
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      VERSION: ${{ inputs.version }}
+      MILLRACE_SERVER: http://localhost:58180
+      MILLRACE_KEY: millrace-dev-key
+    steps:
+      - uses: actions/checkout@v7 # for the cluster's settings and the sample files
+      - uses: sigstore/cosign-installer@v4.1.4
+      - name: Fetch millctl from the release and check it
+        run: |
+          base=https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION
+          name=millrace_${VERSION}_linux_amd64
+          curl -fsSLO "$base/$name.tar.gz"
+          curl -fsSLO "$base/SHA256SUMS"
+          curl -fsSLO "$base/SHA256SUMS.sigstore.json"
+          identity=https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/tags/v$VERSION
+          issuer=https://token.actions.githubusercontent.com
+          cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+            --certificate-identity "$identity" --certificate-oidc-issuer $issuer
+          sha256sum --check --ignore-missing SHA256SUMS
+          tar xzf "$name.tar.gz"
+          echo "$PWD/$name" >> "$GITHUB_PATH"
+          cosign verify "ghcr.io/$GITHUB_REPOSITORY/api:$VERSION" \
+            --certificate-identity "$identity" --certificate-oidc-issuer $issuer > /dev/null
+      - name: Install the chart
+        run: |
+          kind create cluster --config deploy/kind/cluster.yaml
+          helm upgrade --install keda keda --repo https://kedacore.github.io/charts --version 2.21.2 \
+            --namespace keda --create-namespace --wait
+          kubectl apply -f deploy/kind/dependencies.yaml
+          kubectl wait --for=condition=Available --timeout=5m deployment/postgres deployment/nats deployment/s3
+          images=ghcr.io/$GITHUB_REPOSITORY
+          cat > values.yaml <<VALUES
+          config:
+            s3: { publicEndpoint: "localhost:58433" }
+          api:
+            service: { type: NodePort, port: 80, nodePort: 30080 }
+          tools:
+            pdf-text:
+              image: { repository: $images/pdf-text, tag: "" }
+              scaling: { min: 0, max: 1, jobsPerWorker: 4, cooldownSeconds: 30 }
+            transcribe:
+              image: { repository: $images/transcribe, tag: "" }
+              scaling: { min: 0, max: 1, jobsPerWorker: 4, cooldownSeconds: 30 }
+          VALUES
+          helm install millrace "oci://$images/charts/millrace" --version "$VERSION" -f values.yaml --wait --timeout 5m
+      - name: Use it
+        run: |
+          millctl version | tee version.txt
+          grep -qx "v$VERSION" version.txt
+          curl -fsS -o /dev/null -w 'console %{http_code}\n' "$MILLRACE_SERVER/console/"
+          # The chart registered both tools; no worker of them runs until there is a job.
+          millctl tools
+          timeout 300 millctl run pdf-text test/data/mill.pdf
+          test -s text.txt && head -5 text.txt
+          timeout 300 millctl run transcribe test/data/jfk.wav
+          cat transcript.txt
+          millctl schedule create nightly -cron "0 6 * * *" -tz Europe/London -tool pdf-text test/data/mill.pdf
+          millctl schedule list
+          kubectl get pods
+      - name: What the cluster says, after a failure
+        if: failure()
+        run: |
+          kubectl get pods,deployment,scaledobject
+          kubectl logs --all-containers --prefix --tail 60 -l app.kubernetes.io/name=millrace
