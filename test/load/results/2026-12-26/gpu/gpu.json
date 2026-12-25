@@ -1,0 +1,137 @@
+{
+ "release": "0.4.0",
+ "tools_from": "1bc881b6863714ac5b51377066e205d221b680a8",
+ "images": {
+  "api": "sha256:9692f298c7ba580cefdea1cb34337a7deec749da8aeaf75f722ff6331ef3f345",
+  "embed": "sha256:d1414332f07a4bfb7687bd825d7f0c0f4973a4c26e5a08a6c0f2023fe3d36b79",
+  "scene": "sha256:ca451e952da62f9a222718dbf78aa0efd9dd01d310088d10a3009390f21b1c89"
+ },
+ "gpu": "Tesla T4, 580.82.07, 15360 MiB",
+ "cpus": 2,
+ "cpu": "Intel(R) Xeon(R) CPU @ 2.00GHz",
+ "runs": [
+  {
+   "batch": 1,
+   "tool": "embed",
+   "device": "gpu",
+   "jobs": 1000,
+   "succeeded": 1000,
+   "seconds": 16.47,
+   "jobs_per_second": 60.7,
+   "gpu_mib": 254
+  },
+  {
+   "batch": 8,
+   "tool": "embed",
+   "device": "gpu",
+   "jobs": 1000,
+   "succeeded": 1000,
+   "seconds": 10.28,
+   "jobs_per_second": 97.29,
+   "gpu_mib": 254
+  },
+  {
+   "batch": 32,
+   "tool": "embed",
+   "device": "gpu",
+   "jobs": 1000,
+   "succeeded": 1000,
+   "seconds": 9.02,
+   "jobs_per_second": 110.92,
+   "gpu_mib": 254
+  },
+  {
+   "views": 1,
+   "tool": "scene",
+   "device": "gpu",
+   "jobs": 6,
+   "succeeded": 6,
+   "seconds": 2.13,
+   "jobs_per_second": 2.82,
+   "gpu_mib": 382
+  },
+  {
+   "views": 4,
+   "tool": "scene",
+   "device": "gpu",
+   "jobs": 6,
+   "succeeded": 6,
+   "seconds": 2.68,
+   "jobs_per_second": 2.24,
+   "gpu_mib": 2174
+  },
+  {
+   "views": 8,
+   "tool": "scene",
+   "device": "gpu",
+   "jobs": 6,
+   "succeeded": 6,
+   "seconds": 6.69,
+   "jobs_per_second": 0.9,
+   "gpu_mib": 9342
+  },
+  {
+   "batch": 1,
+   "tool": "embed",
+   "device": "cpu",
+   "jobs": 1000,
+   "succeeded": 1000,
+   "seconds": 21.93,
+   "jobs_per_second": 45.6,
+   "gpu_mib": 0
+  },
+  {
+   "batch": 8,
+   "tool": "embed",
+   "device": "cpu",
+   "jobs": 1000,
+   "succeeded": 1000,
+   "seconds": 13.87,
+   "jobs_per_second": 72.08,
+   "gpu_mib": 0
+  },
+  {
+   "batch": 32,
+   "tool": "embed",
+   "device": "cpu",
+   "jobs": 1000,
+   "succeeded": 1000,
+   "seconds": 12.16,
+   "jobs_per_second": 82.27,
+   "gpu_mib": 0
+  },
+  {
+   "views": 1,
+   "tool": "scene",
+   "device": "cpu",
+   "jobs": 6,
+   "succeeded": 6,
+   "seconds": 9.04,
+   "jobs_per_second": 0.66,
+   "gpu_mib": 0
+  },
+  {
+   "views": 4,
+   "tool": "scene",
+   "device": "cpu",
+   "jobs": 6,
+   "succeeded": 6,
+   "seconds": 38.37,
+   "jobs_per_second": 0.16,
+   "gpu_mib": 0
+  },
+  {
+   "views": 8,
+   "tool": "scene",
+   "device": "cpu",
+   "jobs": 6,
+   "succeeded": 6,
+   "seconds": 93.93,
+   "jobs_per_second": 0.06,
+   "gpu_mib": 0
+  }
+ ],
+ "gpu_provider": "CUDAExecutionProvider",
+ "cpu_provider": "CPUExecutionProvider",
+ "minutes": 7.2
+}
