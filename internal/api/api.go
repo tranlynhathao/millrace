@@ -105,6 +105,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/runs/{id}", s.authed(access.Read, s.getRun))
 	mux.Handle("POST /v1/runs", s.authed(access.Submit, s.createRun))
 	mux.Handle("POST /v1/runs/{id}/retry", s.authed(access.Submit, s.retryRun))
+	mux.Handle("GET /v1/schedules", s.authed(access.Read, s.listSchedules))
+	mux.Handle("POST /v1/schedules", s.authed(access.Submit, s.createSchedule))
+	mux.Handle("GET /v1/schedules/{id}", s.authed(access.Read, s.getSchedule))
+	mux.Handle("POST /v1/schedules/{id}/pause", s.authed(access.Submit, s.pauseSchedule))
+	mux.Handle("POST /v1/schedules/{id}/resume", s.authed(access.Submit, s.resumeSchedule))
+	mux.Handle("DELETE /v1/schedules/{id}", s.authed(access.Submit, s.deleteSchedule))
 	mux.Handle("GET /v1/webhooks", s.authed(access.Admin, s.listWebhooks))
 	mux.Handle("POST /v1/webhooks", s.authed(access.Admin, s.createWebhook))
 	mux.Handle("DELETE /v1/webhooks/{id}", s.authed(access.Admin, s.deleteWebhook))
@@ -342,16 +348,19 @@ func (s *Server) findTool(ctx context.Context, who access.Principal, name string
 	return found[0], nil
 }
 
-// submit checks a job and accepts it. HTTP and MCP both come through here.
-func (s *Server) submit(ctx context.Context, who access.Principal, idemKey string, spec jobs.Spec) (jobs.Job, bool, error) {
-	var none jobs.Job
+// checkJob returns the job with its parameters' defaults filled in, or says
+// why it cannot be accepted.
+func (s *Server) checkJob(ctx context.Context, who access.Principal, spec jobs.Spec) (jobs.Spec, error) {
 	t, err := s.findTool(ctx, who, spec.Tool)
 	if err != nil {
-		return none, false, err
+		return spec, err
+	}
+	if spec.Inputs == nil {
+		spec.Inputs = []string{}
 	}
 	params, err := t.CheckParams(spec.Params)
 	if err := errors.Join(err, t.CheckInputs(len(spec.Inputs)), spec.CheckOwner(uploadPrefix(who.Project.ID))); err != nil {
-		return none, false, &refusal{title: "invalid job", detail: err.Error()}
+		return spec, &refusal{title: "invalid job", detail: err.Error()}
 	}
 	spec.Params = params
 	most := s.MaxInputBytes
@@ -361,8 +370,18 @@ func (s *Server) submit(ctx context.Context, who access.Principal, idemKey strin
 	if err := s.checkInputs(ctx, spec.Inputs, most); err != nil {
 		var bad *badInput
 		if errors.As(err, &bad) {
-			return none, false, &refusal{title: "invalid input", detail: bad.msg}
+			return spec, &refusal{title: "invalid input", detail: bad.msg}
 		}
+		return spec, err
+	}
+	return spec, nil
+}
+
+// submit checks a job and accepts it. HTTP and MCP both come through here.
+func (s *Server) submit(ctx context.Context, who access.Principal, idemKey string, spec jobs.Spec) (jobs.Job, bool, error) {
+	var none jobs.Job
+	spec, err := s.checkJob(ctx, who, spec)
+	if err != nil {
 		return none, false, err
 	}
 	headers := map[string]string{}

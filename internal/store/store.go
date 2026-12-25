@@ -169,12 +169,17 @@ var (
 // returns the existing job and created=false.
 func (s *Store) CreateJob(ctx context.Context, who access.Principal, idemKey string, spec jobs.Spec, maxAttempts int,
 	headers map[string]string) (job jobs.Job, created bool, err error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return job, false, err
-	}
-	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		job, created, err = s.insertJob(ctx, tx, who, Actor(who.Key), idemKey, spec, maxAttempts, headers)
+		return err
+	})
+	return job, created, err
+}
 
+// insertJob is CreateJob within a transaction. The actor is who the audit log
+// says asked for it.
+func (s *Store) insertJob(ctx context.Context, tx pgx.Tx, who access.Principal, actor, idemKey string, spec jobs.Spec,
+	maxAttempts int, headers map[string]string) (job jobs.Job, created bool, err error) {
 	var key *string
 	if idemKey != "" {
 		key = &idemKey
@@ -215,14 +220,11 @@ func (s *Store) CreateJob(ctx context.Context, who access.Principal, idemKey str
 	if _, err := tx.Exec(ctx, "SELECT pg_notify('outbox', '')"); err != nil {
 		return job, false, err
 	}
-	if err := audit(ctx, tx, project, Actor(who.Key), "job.submit", id.String(), map[string]any{"tool": spec.Tool}); err != nil {
+	if err := audit(ctx, tx, project, actor, "job.submit", id.String(), map[string]any{"tool": spec.Tool}); err != nil {
 		return job, false, err
 	}
 	job, err = s.getJob(ctx, tx, project, id)
-	if err != nil {
-		return job, false, err
-	}
-	return job, true, tx.Commit(ctx)
+	return job, err == nil, err
 }
 
 // withinDay refuses what was just inserted when it makes too many jobs. The

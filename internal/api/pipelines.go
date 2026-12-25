@@ -117,23 +117,24 @@ type runRequest struct {
 	Inputs   []string        `json:"inputs"`
 }
 
-// submitRun checks a run against the pipeline and today's tools, and starts it.
-func (s *Server) submitRun(ctx context.Context, who access.Principal, idemKey string, req runRequest) (store.Run, bool, error) {
-	var none store.Run
+// checkRun checks a run against the pipeline and today's tools, and returns the
+// pipeline, its parameters with the defaults filled in, and the files.
+func (s *Server) checkRun(ctx context.Context, who access.Principal,
+	req runRequest) (*pipeline.Pipeline, json.RawMessage, []string, error) {
 	p, err := s.findPipeline(ctx, who, req.Pipeline)
 	if err != nil {
-		return none, false, err
+		return nil, nil, nil, err
 	}
 	if req.Inputs == nil {
 		req.Inputs = []string{}
 	}
 	if n := len(req.Inputs); n < p.Inputs.Min || n > p.Inputs.Max {
-		return none, false, &refusal{title: "invalid run",
+		return nil, nil, nil, &refusal{title: "invalid run",
 			detail: p.Name + " takes a different number of files; GET /v1/pipelines shows the range"}
 	}
 	tools, err := s.toolsOf(ctx, who)
 	if err != nil {
-		return none, false, err
+		return nil, nil, nil, err
 	}
 	params, err := p.CheckParams(req.Params)
 	if err == nil {
@@ -141,18 +142,28 @@ func (s *Server) submitRun(ctx context.Context, who access.Principal, idemKey st
 	}
 	spec := jobs.Spec{Inputs: req.Inputs}
 	if err := errors.Join(err, spec.CheckOwner(uploadPrefix(who.Project.ID))); err != nil {
-		return none, false, &refusal{title: "invalid run", detail: err.Error()}
+		return nil, nil, nil, &refusal{title: "invalid run", detail: err.Error()}
 	}
 	if err := s.checkInputs(ctx, req.Inputs, s.MaxInputBytes); err != nil {
 		var bad *badInput
 		if errors.As(err, &bad) {
-			return none, false, &refusal{title: "invalid input", detail: bad.msg}
+			return nil, nil, nil, &refusal{title: "invalid input", detail: bad.msg}
 		}
+		return nil, nil, nil, err
+	}
+	return p, params, req.Inputs, nil
+}
+
+// submitRun checks a run and starts it.
+func (s *Server) submitRun(ctx context.Context, who access.Principal, idemKey string, req runRequest) (store.Run, bool, error) {
+	var none store.Run
+	p, params, inputs, err := s.checkRun(ctx, who, req)
+	if err != nil {
 		return none, false, err
 	}
 	headers := map[string]string{}
 	obs.Inject(ctx, headers)
-	run, created, err := s.Store.CreateRun(ctx, who, idemKey, store.NewRun{Pipeline: p, Params: params, Inputs: req.Inputs,
+	run, created, err := s.Store.CreateRun(ctx, who, idemKey, store.NewRun{Pipeline: p, Params: params, Inputs: inputs,
 		MaxAttempts: s.MaxAttempts, Headers: headers})
 	switch {
 	case errors.Is(err, store.ErrIdempotencyMismatch):

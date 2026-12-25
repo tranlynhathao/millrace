@@ -50,6 +50,9 @@ var (
 	JobsCreated = factory.NewCounterVec(prometheus.CounterOpts{
 		Name: "millrace_jobs_created_total", Help: "Jobs accepted, by tool.",
 	}, []string{"tool"})
+	ScheduleFirings = factory.NewCounterVec(prometheus.CounterOpts{
+		Name: "millrace_schedule_firings_total", Help: "Moments of schedules that came, by what became of them.",
+	}, []string{"outcome"})
 	RateLimited = factory.NewCounter(prometheus.CounterOpts{
 		Name: "millrace_rate_limited_total", Help: "Requests refused by the per-key rate limit.",
 	})

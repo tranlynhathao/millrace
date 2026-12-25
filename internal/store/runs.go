@@ -106,6 +106,15 @@ type NewRun struct {
 // CreateRun stores a run and the jobs of the steps that can start, in one
 // transaction. An idempotency key works as it does for a job.
 func (s *Store) CreateRun(ctx context.Context, who access.Principal, idemKey string, n NewRun) (run Run, created bool, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		run, created, err = insertRun(ctx, tx, who, Actor(who.Key), idemKey, n)
+		return err
+	})
+	return run, created, err
+}
+
+// insertRun is CreateRun within a transaction.
+func insertRun(ctx context.Context, tx pgx.Tx, who access.Principal, actor, idemKey string, n NewRun) (run Run, created bool, err error) {
 	manifest, err := json.Marshal(n.Pipeline)
 	if err != nil {
 		return run, false, err
@@ -122,42 +131,39 @@ func (s *Store) CreateRun(ctx context.Context, who access.Principal, idemKey str
 		key = &idemKey
 	}
 	id := uuid.New()
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `INSERT INTO runs
-			(id, project_id, owner, idempotency_key, request_hash, pipeline, revision, manifest, params, inputs, headers, max_attempts)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (owner, idempotency_key) DO NOTHING`,
-			id, who.Project.ID, who.Key.ID, key, hash[:], n.Pipeline.Name, n.Pipeline.Revision, manifest, n.Params,
-			n.Inputs, headers, n.MaxAttempts)
-		if err != nil {
-			return err
+	tag, err := tx.Exec(ctx, `INSERT INTO runs
+		(id, project_id, owner, idempotency_key, request_hash, pipeline, revision, manifest, params, inputs, headers, max_attempts)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) ON CONFLICT (owner, idempotency_key) DO NOTHING`,
+		id, who.Project.ID, who.Key.ID, key, hash[:], n.Pipeline.Name, n.Pipeline.Revision, manifest, n.Params,
+		n.Inputs, headers, n.MaxAttempts)
+	if err != nil {
+		return run, false, err
+	}
+	if tag.RowsAffected() == 0 {
+		var before []byte
+		if err := tx.QueryRow(ctx, "SELECT id, request_hash FROM runs WHERE owner = $1 AND idempotency_key = $2",
+			who.Key.ID, idemKey).Scan(&id, &before); err != nil {
+			return run, false, err
 		}
-		if tag.RowsAffected() == 0 {
-			var before []byte
-			if err := tx.QueryRow(ctx, "SELECT id, request_hash FROM runs WHERE owner = $1 AND idempotency_key = $2",
-				who.Key.ID, idemKey).Scan(&id, &before); err != nil {
-				return err
-			}
-			if string(before) != string(hash[:]) {
-				return ErrIdempotencyMismatch
-			}
-		} else {
-			created = true
-			if err := advance(ctx, tx, id); err != nil {
-				return err
-			}
-			// A run counts all its steps against the day's jobs when it starts.
-			if err := withinDay(ctx, tx, who); err != nil {
-				return err
-			}
-			if err := audit(ctx, tx, who.Project.ID, Actor(who.Key), "run.submit", id.String(),
-				map[string]any{"pipeline": n.Pipeline.Name, "revision": n.Pipeline.Revision}); err != nil {
-				return err
-			}
+		if string(before) != string(hash[:]) {
+			return run, false, ErrIdempotencyMismatch
 		}
-		run, err = scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM runs WHERE id = $1", id))
-		return err
-	})
-	return run, created, err
+	} else {
+		created = true
+		if err := advance(ctx, tx, id); err != nil {
+			return run, false, err
+		}
+		// A run counts all its steps against the day's jobs when it starts.
+		if err := withinDay(ctx, tx, who); err != nil {
+			return run, false, err
+		}
+		if err := audit(ctx, tx, who.Project.ID, actor, "run.submit", id.String(),
+			map[string]any{"pipeline": n.Pipeline.Name, "revision": n.Pipeline.Revision}); err != nil {
+			return run, false, err
+		}
+	}
+	run, err = scanRun(tx.QueryRow(ctx, "SELECT "+runColumns+" FROM runs WHERE id = $1", id))
+	return run, created && err == nil, err
 }
 
 // GetRun returns one of the project's runs with the jobs of the steps that

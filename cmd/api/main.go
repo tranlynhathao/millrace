@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // schedules name time zones, and the image may have none
 
 	"github.com/tranlynhathao/millrace/internal/api"
 	"github.com/tranlynhathao/millrace/internal/blob"
@@ -107,6 +108,7 @@ func run(log *slog.Logger) error {
 	}
 	sender := &hooks.Sender{Store: st, Client: guard.Client(10 * time.Second), Log: log.With("component", "webhooks")}
 	go sender.Run(ctx, q)
+	go srv.RunSchedules(ctx, time.Second)
 
 	httpSrv := &http.Server{
 		Addr:              addr,

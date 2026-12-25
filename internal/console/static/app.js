@@ -402,6 +402,89 @@ function runView(token, id) {
   every(1000, token, load);
 }
 
+// ---- schedules ----
+
+// when shows a moment in the schedule's own time zone.
+const when = (at, zone) => new Date(at).toLocaleString(undefined,
+  { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: zone, timeZoneName: "short" });
+
+const starts = (s) => (s.pipeline ? `pipeline ${s.pipeline}` : s.tool);
+const became = (f) => (f.outcome === "started" ? f.state : f.outcome);
+
+function schedulesView(token, name) {
+  if (name) return scheduleView(token, name);
+  const list = h("div", {});
+  view.replaceChildren(h("h1", {}, "Schedules"), list);
+  every(5000, token, async () => {
+    const { schedules } = await api("/v1/schedules");
+    if (token !== current) return false;
+    keep(list, JSON.stringify([schedules, Math.floor(Date.now() / 10000)]), () => (schedules.length
+      ? h("ul", { class: "jobs panel" }, schedules.map((s) => h("li", {}, h("a", { href: `#schedules/${s.name}` },
+          h("span", { class: `dot ${s.paused ? "paused" : s.last ? became(s.last) : "waiting"}`, "aria-hidden": "true" }),
+          h("span", { class: "what" }, h("b", {}, s.name),
+            h("small", {}, `${starts(s)} · ${s.cron} · ${s.timezone}`)),
+          h("span", { class: "when" }, h("span", {}, s.paused ? "paused" : when(s.next_at, s.timezone)),
+            h("small", {}, s.last ? `last ${became(s.last)} ${ago(s.last.at)}` : "not run yet"))))))
+      : empty("Nothing runs by the clock yet. Make a schedule from a tool or a pipeline, or with millctl schedule create.")));
+    return true;
+  });
+}
+
+function scheduleView(token, name) {
+  const panel = h("article", { class: "panel" });
+  view.replaceChildren(h("a", { class: "back always", href: "#schedules" }, "← Schedules"), panel);
+  const path = `/v1/schedules/${encodeURIComponent(name)}`;
+  const load = async () => {
+    const s = await api(path);
+    if (token !== current) return false;
+    const act = (label, method, suffix, then, twice) => h("button", { type: "button", class: "quiet", onclick: async (e) => {
+      const button = e.target;
+      if (twice && button.dataset.sure !== "yes") {
+        button.dataset.sure = "yes";
+        button.textContent = twice;
+        return;
+      }
+      button.disabled = true;
+      try {
+        await api(path + suffix, { method });
+        then();
+      } catch (error) {
+        say(error.message);
+        button.disabled = false;
+      }
+    } }, label);
+    const again = () => load().catch((e) => say(e.message));
+    const columns = ["Due", "Outcome", "Started", "Note"];
+    keep(panel, JSON.stringify([s.paused, s.next_at, s.firings]), () => [
+      h("div", { class: "bar" }, h("h1", {}, s.name), badge(s.paused ? "paused" : "active")),
+      h("dl", {},
+        fact("Starts", h("a", { href: s.pipeline ? "#pipelines" : "#tools" }, starts(s))),
+        fact("When", [h("code", {}, s.cron), ` in ${s.timezone}`]),
+        fact("Parameters", h("code", {}, JSON.stringify(s.params))),
+        fact("Files", `${s.inputs.length}, the same every time`),
+        fact("If still running", s.skip_if_running ? "that moment is skipped" : "another one starts"),
+        fact("Made by key", s.owner_name)),
+      can("submit") && h("div", { class: "actions" },
+        s.paused ? act("Resume", "POST", "/resume", again) : act("Pause", "POST", "/pause", again),
+        act("Delete", "DELETE", "", () => (location.hash = "#schedules"), "Press again to delete")),
+      !s.paused && h("h2", {}, "Next"),
+      !s.paused && h("ul", { class: "times" }, (s.upcoming || []).map((at) => h("li", {}, when(at, s.timezone)))),
+      h("h2", {}, "History"),
+      (s.firings || []).length
+        ? h("div", { class: "scroll" }, h("table", {}, head(columns), h("tbody", {}, s.firings.map((f) => row(columns, [
+            when(f.due_at, s.timezone),
+            badge(became(f)),
+            f.job ? h("a", { href: `#jobs/${f.job}` }, `job ${short(f.job)}`)
+              : f.run ? h("a", { href: `#runs/${f.run}` }, `run ${short(f.run)}`) : "",
+            [f.missed ? `stands for ${f.missed} missed. ` : "", f.message || ""].join("") || "",
+          ])))))
+        : empty("It has not run yet."),
+    ]);
+    return true;
+  };
+  every(3000, token, load);
+}
+
 // ---- keys and audit ----
 
 async function keysView(token) {
@@ -536,7 +619,7 @@ async function enter() {
 }
 
 const sections = [
-  ["jobs", "Jobs", "read"], ["tools", "Tools", ""], ["pipelines", "Pipelines", ""],
+  ["jobs", "Jobs", "read"], ["tools", "Tools", ""], ["pipelines", "Pipelines", ""], ["schedules", "Schedules", "read"],
   ["keys", "Keys", "admin"], ["audit", "Audit", "admin"],
 ];
 
@@ -552,7 +635,8 @@ function route() {
   say("");
   const views = {
     jobs: () => jobsView(token, id), tools: () => toolsView(token), pipelines: () => pipelinesView(token),
-    runs: () => runView(token, id), keys: () => keysView(token), audit: () => auditView(token),
+    runs: () => runView(token, id), schedules: () => schedulesView(token, id),
+    keys: () => keysView(token), audit: () => auditView(token),
   };
   Promise.resolve(views[page]()).catch((e) => token === current && say(e.message));
 }
