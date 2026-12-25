@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import struct
+import sys
 import warnings
 from pathlib import Path
 
@@ -120,7 +121,10 @@ def glb(points: np.ndarray, colours: np.ndarray) -> bytes:
 
 class Model:
     def __init__(self, path: Path):
-        self.session = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"])
+        # A GPU when the onnxruntime installed can use one; the released image has the one for the CPU only.
+        providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in ort.get_available_providers()]
+        self.session = ort.InferenceSession(str(path), providers=providers)
+        print("running on", self.session.get_providers()[0], file=sys.stderr)
         self.see(np.zeros((1, 280, LONG_SIDE, 3), np.uint8))  # the first run is slow; have it now
 
     def see(self, photos: np.ndarray) -> list[np.ndarray]:

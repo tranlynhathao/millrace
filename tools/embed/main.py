@@ -1,6 +1,7 @@
-"""Sentence embeddings with all-MiniLM-L6-v2, on the CPU, several texts at once."""
+"""Sentence embeddings with all-MiniLM-L6-v2, several texts at once."""
 
 import json
+import sys
 
 import numpy as np
 import onnxruntime
@@ -12,7 +13,10 @@ editable = Tokenizer.from_file("/model/tokenizer.json")
 editable.truncation = Truncation(max_length=256)
 editable.padding = Padding()  # to the longest text of the batch
 tokenizer = editable.compile()
-model = onnxruntime.InferenceSession("/model/model.onnx", providers=["CPUExecutionProvider"])
+# A GPU when the onnxruntime installed can use one; the released image has the one for the CPU only.
+providers = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in onnxruntime.get_available_providers()]
+model = onnxruntime.InferenceSession("/model/model.onnx", providers=providers)
+print("running on", model.get_providers()[0], file=sys.stderr)
 
 
 def embed(texts):
