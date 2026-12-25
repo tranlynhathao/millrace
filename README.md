@@ -187,7 +187,7 @@ of a job were folded into writes it makes anyway:
 | | Before | Now |
 |---|---|---|
 | Database transactions a job, at 100 jobs/s | 8.0 | 6.0 |
-| Added time, median, at 20 / 100 / 200 jobs/s | 5.9 / 5.3 / 6.6 ms | 4.7 / 4.2 / 4.6 ms |
+| Added time, median, at 20 / 100 / 200 jobs/s | 5.9 / 5.4 / 6.6 ms | 4.7 / 4.2 / 4.6 ms |
 
 In every one of the six pairs the median was lower after. The 99th percentile (from 4 ms to over 100 ms) and the rate at
 which a queue of 5000 such jobs was drained (170 to 690 jobs/s) swung too much between runs to show a change. Of the
