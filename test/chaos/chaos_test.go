@@ -102,6 +102,10 @@ func cut(from, to string) (kind, what string, mend func()) {
 	what = from + " from " + to
 	pid, _ := docker("inspect", "-f", "{{.State.Pid}}", from)
 	address, _ := docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", to)
+	// One of the two may be down from an earlier fault: nothing passes between them.
+	if pid == "0" || address == "" {
+		return "cut skipped", what, func() {}
+	}
 	rules := func(change string) error {
 		for _, rule := range [][]string{{"OUTPUT", "-d"}, {"INPUT", "-s"}} {
 			out, err := exec.Command("sudo", "nsenter", "-t", pid, "-n", "iptables", change, rule[0], rule[1], address, "-j", "DROP").CombinedOutput()
