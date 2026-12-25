@@ -351,8 +351,12 @@ func ownTasks() (n int) {
 }
 
 // What a program may read of the system. Of /etc only what running and name
-// lookup need: an operator may keep other things there.
-var system = []string{"/usr", "/lib", "/lib32", "/lib64", "/bin", "/sbin", "/opt", "/proc", "/sys",
+// lookup need: an operator may keep other things there. Of /proc only its own
+// folder and facts about the machine: the folders of other processes show their
+// command lines, which hold other jobs' parameters.
+var system = []string{"/usr", "/lib", "/lib32", "/lib64", "/bin", "/sbin", "/opt",
+	"/proc/self", "/proc/cpuinfo", "/proc/meminfo", "/proc/stat", "/proc/loadavg", "/proc/version", "/proc/filesystems",
+	"/proc/sys", "/sys/devices/system", "/sys/fs/cgroup",
 	"/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives", "/etc/localtime", "/etc/mime.types",
 	"/etc/passwd", "/etc/group", "/etc/nsswitch.conf", "/etc/hosts", "/etc/resolv.conf", "/etc/ssl"}
 
@@ -410,6 +414,10 @@ func confine(spec Spec) error {
 		for _, p := range append(devices, "/dev/dri", "/dev/dxg", "/dev/shm") {
 			rules[p] |= allRights
 		}
+		// Drivers look widely for their device. A tool with a GPU is one the
+		// operator chose, not code a caller sends.
+		rules["/proc"] |= readRights
+		rules["/sys"] |= readRights
 	}
 	for path, rights := range rules {
 		if err := allow(path, rights); err != nil {
@@ -429,6 +437,7 @@ func filter(spec Spec) error {
 	if arch == 0 {
 		return fmt.Errorf("no filter for %s", runtime.GOARCH)
 	}
+	const and = unix.BPF_ALU | unix.BPF_AND | unix.BPF_K
 	const load, equal, atLeast, has, ret = unix.BPF_LD | unix.BPF_W | unix.BPF_ABS, unix.BPF_JMP | unix.BPF_JEQ | unix.BPF_K,
 		unix.BPF_JMP | unix.BPF_JGE | unix.BPF_K, unix.BPF_JMP | unix.BPF_JSET | unix.BPF_K, unix.BPF_RET | unix.BPF_K
 	const nr, archAt, arg0 = 0, 4, 16 // offsets in struct seccomp_data
@@ -479,7 +488,17 @@ func filter(spec Spec) error {
 	argument(unix.SYS_PRLIMIT64, unix.SockFilter{Code: equal, K: 0}, false) // only its own
 	argument(unix.SYS_PRCTL, unix.SockFilter{Code: equal, K: unix.PR_SET_DUMPABLE}, true)
 	if !spec.Network {
-		argument(unix.SYS_SOCKET, unix.SockFilter{Code: equal, K: unix.AF_UNIX}, false)
+		// No new socket of any kind: a local one reaches whatever listens in the
+		// file system. A connected pair stays, but not of datagrams, which can
+		// be pointed anywhere.
+		deny(unix.EPERM, unix.SYS_SOCKET)
+		program = append(program,
+			unix.SockFilter{Code: equal, K: unix.SYS_SOCKETPAIR, Jf: 6},
+			unix.SockFilter{Code: load, K: arg0 + 8}, // its type
+			unix.SockFilter{Code: and, K: 0xf},
+			unix.SockFilter{Code: equal, K: unix.SOCK_DGRAM, Jt: 1},
+			unix.SockFilter{Code: equal, K: unix.SOCK_RAW, Jf: 1},
+			refuse(unix.EPERM), allowed)
 	}
 	program = append(program, allowed)
 	prog := unix.SockFprog{Len: uint16(len(program)), Filter: &program[0]}

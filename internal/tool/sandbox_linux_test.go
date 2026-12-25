@@ -65,7 +65,7 @@ func needSandbox(t *testing.T) {
 
 const attempts = `
 import ctypes, json, os, resource, signal, socket, sys
-worker, secret, neighbour, port = WORKER, SECRET, NEIGHBOUR, PORT
+worker, secret, neighbour, port = @worker, @secret, @neighbour, @port
 tried = {}
 def attempt(name, do):
     try:
@@ -81,6 +81,10 @@ def uring():
 attempt("read its variables", environment)
 attempt("read its environ file", lambda: open(f"/proc/{worker}/environ", "rb").read())
 attempt("list its open files", lambda: os.listdir(f"/proc/{worker}/fd"))
+attempt("read its command line", lambda: open(f"/proc/{worker}/cmdline", "rb").read())
+attempt("list the processes", lambda: os.listdir("/proc"))
+attempt("connect a local socket", lambda: socket.socket(socket.AF_UNIX, socket.SOCK_STREAM))
+attempt("a datagram pair", lambda: socket.socketpair(socket.AF_UNIX, socket.SOCK_DGRAM))
 attempt("read its file", lambda: open(secret).read())
 attempt("read another job's file", lambda: open(neighbour).read())
 attempt("write beside its file", lambda: open(secret + ".new", "w"))
@@ -97,6 +101,8 @@ attempt("open a ring", uring)
 given = open(sys.argv[2]).read()
 open(os.path.join(sys.argv[1], "made"), "w").write(given.upper())
 os.system("true")
+socket.socketpair()[0].close()
+open("/proc/self/status").read(), open("/proc/meminfo").read(), os.cpu_count()
 tried["given"] = given
 print(json.dumps(tried))
 `
@@ -116,8 +122,8 @@ func TestSandboxRefusesWhatWasNotGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	code := strings.NewReplacer("WORKER", strconv.Itoa(os.Getpid()), "SECRET", strconv.Quote(secret),
-		"NEIGHBOUR", strconv.Quote(neighbour), "PORT", strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)).Replace(attempts)
+	code := strings.NewReplacer("@worker", strconv.Itoa(os.Getpid()), "@secret", strconv.Quote(secret),
+		"@neighbour", strconv.Quote(neighbour), "@port", strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)).Replace(attempts)
 	tried, out, err := job(t, code, given)
 	if err != nil {
 		t.Fatal(err)
@@ -126,7 +132,7 @@ func TestSandboxRefusesWhatWasNotGiven(t *testing.T) {
 		t.Errorf("the job could not read its own input: %v", tried)
 	}
 	delete(tried, "given")
-	if len(tried) != 15 {
+	if len(tried) != 19 {
 		t.Fatalf("%d attempts reported: %v", len(tried), tried)
 	}
 	for name, came := range tried {
