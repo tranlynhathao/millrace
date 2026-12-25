@@ -1,5 +1,5 @@
 name: panorama
-revision: 2
+revision: 1
 description: Stitches overlapping photos taken from one spot into a single wide picture.
 inputs:
   description: The photos, from left to right, each overlapping the next.

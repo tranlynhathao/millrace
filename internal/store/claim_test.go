@@ -11,6 +11,7 @@ import (
 	"github.com/tranlynhathao/millrace/internal/jobs"
 	"github.com/tranlynhathao/millrace/internal/store"
 	"github.com/tranlynhathao/millrace/internal/store/storetest"
+	"github.com/tranlynhathao/millrace/internal/tool"
 )
 
 type fixture struct {
@@ -226,5 +227,36 @@ func TestALateHeartbeatKeepsTheLimit(t *testing.T) {
 	f.succeed(other)
 	if !renew(late) {
 		t.Fatal("not renewed although the place is free and nobody took the job")
+	}
+}
+
+// A release must be able to read what the next one registers, or an upgrade
+// fails half way and cannot be undone.
+func TestRegisteredToolsStayReadable(t *testing.T) {
+	f := open(t)
+	ctx := t.Context()
+	manifest, err := tool.Parse([]byte(`
+name: boxed
+revision: 1
+description: Has a sandbox of its own.
+inputs: { min: 0, max: 1, types: [] }
+run: { command: ["true"] }
+sandbox: { memory: 128Mi }
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.RegisterTool(ctx, manifest); err != nil {
+		t.Fatal(err)
+	}
+	var boxed bool
+	if err := f.st.Pool().QueryRow(ctx, "SELECT manifest ? 'sandbox' FROM tools WHERE name = 'boxed'").Scan(&boxed); err != nil || boxed {
+		t.Fatal("the sandbox was stored", err)
+	}
+	if _, err := f.st.Pool().Exec(ctx, "UPDATE tools SET manifest = manifest || '{\"added_later\": true}'"); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := f.st.Tools(ctx, "default", "boxed"); err != nil || len(found) != 1 {
+		t.Fatalf("a field of a later release: %v %v", found, err)
 	}
 }

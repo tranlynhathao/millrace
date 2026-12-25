@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f deploy/compose/compose.yaml
 
-.PHONY: help test lint engine up monitoring down logs e2e console-test kind kind-gpu kind-e2e kind-down diagram
+.PHONY: help test lint engine up monitoring down logs e2e console-test kind kind-gpu kind-e2e kind-upgrade kind-down diagram
 
 help: ## Show the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "%-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -61,6 +61,19 @@ kind-gpu: ## Add a tool that needs a GPU to the cluster, and a GPU that is only 
 	$(KUBECTL) label node millrace-control-plane --overwrite nvidia.com/gpu.memory=16384
 	$(KUBECTL) patch node millrace-control-plane --subresource=status --type=json -p '[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"1"}]'
 	$(HELM) upgrade millrace deploy/chart -f deploy/kind/values.yaml -f test/e2e/gpu/values.yaml --wait --timeout 5m
+
+# The release an upgrade starts from.
+FROM ?= 0.4.0
+
+kind-upgrade: ## Upgrade from a release under load in kind, roll back and upgrade again
+	kind get clusters | grep -qx millrace || kind create cluster --config deploy/kind/cluster.yaml
+	$(HELM) upgrade --install keda keda --repo https://kedacore.github.io/charts --version 2.21.2 --namespace keda --create-namespace --wait
+	$(KUBECTL) apply -f deploy/kind/dependencies.yaml
+	$(KUBECTL) wait --for=condition=Available --timeout=5m deployment/postgres deployment/nats deployment/s3
+	$(HELM) install millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --version $(FROM) -f test/upgrade/released.yaml --wait --timeout 5m
+	$(COMPOSE) build api pdf-text
+	kind load docker-image --name millrace millrace/api:dev millrace/pdf-text:dev
+	go test -tags upgrade -count 1 -v -timeout 25m ./test/upgrade
 
 kind-e2e: ## Check the service in the cluster, scaling included
 	MILLRACE_SERVER=http://localhost:58180 E2E_KUBE=1 go test -tags e2e -count 1 -v ./test/e2e
