@@ -324,11 +324,27 @@ func (s *Store) Job(ctx context.Context, id uuid.UUID) (jobs.Job, error) {
 }
 
 // Extend renews the lease of the claim the worker holds. It returns false
-// when the worker no longer holds it.
+// when the worker no longer holds it. A lease that had run out is renewed only
+// if the job's project and key still have a place for it: the place was free
+// for another job meanwhile.
 func (s *Store) Extend(ctx context.Context, id uuid.UUID, epoch int64, lease time.Duration) (bool, error) {
-	tag, err := s.pool.Exec(ctx, `UPDATE jobs SET lease_until = now() + $3 * interval '1 millisecond'
-		WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, lease.Milliseconds())
-	return tag.RowsAffected() == 1, err
+	const renew = `UPDATE jobs SET lease_until = now() + $3 * interval '1 millisecond'
+		WHERE id = $1 AND epoch = $2 AND state = 'running'`
+	tag, err := s.pool.Exec(ctx, renew+" AND lease_until >= now()", id, epoch, lease.Milliseconds())
+	if err != nil || tag.RowsAffected() == 1 {
+		return err == nil, err
+	}
+	renewed := false
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		full, err := busy(ctx, tx, id)
+		if err != nil || full {
+			return err
+		}
+		tag, err := tx.Exec(ctx, renew, id, epoch, lease.Milliseconds())
+		renewed = tag.RowsAffected() == 1
+		return err
+	})
+	return renewed && err == nil, err
 }
 
 // Done is what a successful attempt leaves behind.

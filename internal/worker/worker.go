@@ -367,7 +367,7 @@ func (w *Worker) finish(ctx context.Context, a *attempt) {
 	failure = nil
 	switch {
 	case a.lost.Load():
-		log.Warn("lease lost: another worker took the job over")
+		log.Warn("lease lost: the job is no longer this worker's")
 		count("lost")
 	case ctx.Err() != nil:
 		if ok, err := w.Store.Release(finish, job.ID, job.Epoch); err != nil || !ok {

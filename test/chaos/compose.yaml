@@ -1,0 +1,23 @@
+# Added to deploy/compose/compose.yaml for the run with faults: a second copy of
+# the API, and three workers of the tool the jobs use.
+services:
+  api2:
+    image: millrace/api:dev
+    environment:
+      DATABASE_URL: postgres://millrace:millrace-dev@postgres:5432/millrace
+      NATS_URL: nats://nats:4222
+      S3_ENDPOINT: s3:8333
+      S3_ACCESS_KEY: millrace-dev
+      S3_SECRET_KEY: millrace-dev-secret
+      S3_PUBLIC_ENDPOINT: localhost:58333
+      LEASE: ${LEASE:-30s}
+      RATE_PER_SECOND: ${RATE_PER_SECOND:-20}
+      OPERATOR_KEY: millrace-dev-operator-key
+      WEBHOOK_ALLOW: ${WEBHOOK_ALLOW:-}
+    ports: ["127.0.0.1:58081:8080"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: { postgres: { condition: service_healthy }, nats: { condition: service_healthy }, s3: { condition: service_healthy } }
+    restart: unless-stopped
+  run-python:
+    environment: { SLOTS: 4 }
+    deploy: { replicas: 3 }
