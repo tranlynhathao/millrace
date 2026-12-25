@@ -40,10 +40,7 @@ make up           # Postgres, NATS, object storage, the API and the five tools b
 open http://localhost:58080   # the console; its key is millrace-dev-key
 make e2e          # use the tools, refuse bad jobs, kill a worker, stop the queue
 go install ./cmd/millctl && export MILLRACE_KEY=millrace-dev-key
-millctl run panorama -mode crop left.jpg right.jpg   # writes panorama.jpg
-millctl run scene -points 500000 room1.jpg room2.jpg # writes scene.glb
-millctl run transcribe speech.wav                    # writes transcript.txt and transcript.srt
-millctl run pdf-text paper.pdf                       # writes text.txt
+millctl run panorama -mode crop left.jpg right.jpg   # writes panorama.jpg; the other tools run the same way
 ```
 
 | Tool | What it does | How it runs |
@@ -223,15 +220,13 @@ have is a program or a model that you want to offer as it is.
 |---|---|---|---|---|---|
 | You write | a program and a `tool.yaml` | workflows with an SDK | tasks with an SDK | tasks in TypeScript | scripts and flows |
 | Sleep or wait inside a job | no | yes | yes | yes | yes |
-| Run on a schedule | yes | yes | yes | yes | yes |
 | Hosted service | no | yes | yes | yes | yes |
 | Licence | Apache 2.0 | MIT | MIT | Apache 2.0 | AGPLv3 or commercial |
 
-Millrace can wait for a person between two steps of a pipeline, not inside a job.
-Temporal runs long workflows written as code, with timers and signals. Hatchet needs only Postgres and has priorities.
-Trigger.dev pauses a task for a person's approval. Windmill makes forms and apps for scripts and also offers them to AI
-agents over MCP. What Millrace keeps to: the program needs no SDK and gets none of the service's credentials, and a new
-tool is one file and one image. Checked on 25 December 2026 against each project's own README and documentation.
+Millrace waits for a person between two steps of a pipeline, not inside a job; Trigger.dev can pause a task for one.
+Temporal runs long workflows written as code, Hatchet needs only Postgres, Windmill makes forms and apps for scripts.
+What Millrace keeps to: the program needs no SDK and gets none of the service's credentials, and a new tool is one file
+and one image. Checked on 25 December 2026 against each project's own README and documentation.
 
 ## License
 
