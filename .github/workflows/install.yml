@@ -1,6 +1,6 @@
 # Installs a published release the way a user would, building nothing: the chart
 # and images from ghcr.io into a throwaway cluster, millctl from the release.
-#   gh workflow run install.yml -f version=0.3.0
+#   gh workflow run install.yml -f version=0.4.0
 name: Install
 
 on:
@@ -57,6 +57,10 @@ jobs:
             transcribe:
               image: { repository: $images/transcribe, tag: "" }
               scaling: { min: 0, max: 1, jobsPerWorker: 4, cooldownSeconds: 30 }
+            embed:
+              image: { repository: $images/embed, tag: "" }
+              resources: { limits: { memory: 1Gi } }
+              scaling: { min: 0, max: 1, jobsPerWorker: 16, cooldownSeconds: 30 }
           VALUES
           helm install millrace "oci://$images/charts/millrace" --version "$VERSION" -f values.yaml --wait --timeout 5m
       - name: Use it
@@ -70,6 +74,13 @@ jobs:
           test -s text.txt && head -5 text.txt
           timeout 300 millctl run transcribe test/data/jfk.wav
           cat transcript.txt
+          # A run that stops for a person, approved from the command line.
+          millctl pipeline apply examples/index.yaml
+          timeout 300 millctl pipeline run index -to indexed test/data/mill.pdf &
+          timeout 120 bash -c 'until millctl approvals | grep -q check; do sleep 2; done'
+          millctl approvals
+          millctl approve "$(millctl approvals | awk '$2 == "check" { print $1; exit }')" check "installed from the release"
+          wait $!
           millctl schedule create nightly -cron "0 6 * * *" -tz Europe/London -tool pdf-text test/data/mill.pdf
           millctl schedule list
           kubectl get pods
