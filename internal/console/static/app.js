@@ -365,9 +365,18 @@ function graph(steps, takesFiles) {
   });
 
   const tip = `tip-${++drawings}`;
+  // An edge over a column would pass behind the box there: it goes round the
+  // outside instead, below the graph, or right of it on a narrow screen.
+  const over = (from, to) => from !== "files" && depthOf(byID.get(to)) - depthOf(byID.get(from)) > 1;
+  const round = steps.some((s) => (s.needs || []).some((n) => over(n, s.id))) ? 40 : 0;
   const edge = (from, to, waiting) => {
     const a = at.get(from), b = at.get(to);
-    const d = narrow
+    const out = breadth + round - 4;
+    const d = over(from, to)
+      ? narrow
+        ? `M${a.x + W} ${a.y + H / 2}C${out + 12} ${a.y + H / 2} ${out + 12} ${b.y + H / 2} ${b.x + W + 3} ${b.y + H / 2}`
+        : `M${a.x + W / 2} ${a.y + H}C${a.x + W / 2} ${out + 12} ${b.x + W / 2} ${out + 12} ${b.x + W / 2} ${b.y + H + 3}`
+      : narrow
       ? `M${a.x + W / 2} ${a.y + H}C${a.x + W / 2} ${a.y + H + along / 2} ${b.x + W / 2} ${b.y - along / 2} ${b.x + W / 2} ${b.y - 3}`
       : `M${a.x + W} ${a.y + H / 2}C${a.x + W + along / 2} ${a.y + H / 2} ${b.x - along / 2} ${b.y + H / 2} ${b.x - 3} ${b.y + H / 2}`;
     return svg("path", { class: waiting ? "edge later" : "edge", d, "marker-end": `url(#${tip})` });
@@ -393,7 +402,7 @@ function graph(steps, takesFiles) {
       !s.source && note && svg("text", { x: p.x + 12, y: p.y + 49, class: "note" }, note));
     return s.job ? svg("a", { href: `#jobs/${s.job}` }, node) : node;
   });
-  const width = narrow ? breadth : length, height = narrow ? length : breadth;
+  const width = narrow ? breadth + round : length, height = narrow ? length : breadth + round;
   return h("div", { class: "graph" },
     svg("svg", { viewBox: `-2 -2 ${width + 4} ${height + 4}`, width: width + 4, height: height + 4, role: "group",
       "aria-label": "Steps: " + steps.map((s) => s.id + ((s.needs || []).length ? ` after ${s.needs.join(" and ")}` : "")).join("; ") },

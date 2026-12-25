@@ -11,7 +11,7 @@ try {
   for (const step of run.steps) {
     const took = seconds(step.to - step.from);
     document.querySelector(`.flow [data-step="${step.id}"] small`).textContent =
-      step.tool ? `ran ${took}, from ${seconds(step.from)}` : `waited ${took} for a yes`;
+      step.tool ? `ran ${took}` : `waited ${took} for a yes`;
   }
   $("extract").textContent = run.text.length > 160 ? `${run.text.slice(0, 160)}…` : run.text;
   $("question").textContent = run.message;

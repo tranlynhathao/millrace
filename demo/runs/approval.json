@@ -1,0 +1,29 @@
+{
+ "recorded": "2026-12-25T15:34:49Z",
+ "machine": "a GitHub Actions machine with 4 CPU cores (amd64)",
+ "message": "Read the text. Does it go into the index?",
+ "told": "a person's approval of step check (\"Read the text. Does it go into the index?\"): a key of project default with the scope approve decides, before 2026-12-26T15:34:45Z",
+ "refused": "403 not allowed: the key needs the scope approve",
+ "comment": "The text reads well.",
+ "text": "A mill race carries water to the wheel.",
+ "ms": 4177,
+ "steps": [
+  {
+   "id": "text",
+   "tool": "pdf-text",
+   "from": 5,
+   "to": 30
+  },
+  {
+   "id": "check",
+   "from": 30,
+   "to": 4122
+  },
+  {
+   "id": "vector",
+   "tool": "embed",
+   "from": 4129,
+   "to": 4177
+  }
+ ]
+}
