@@ -52,7 +52,7 @@ func TestConsoleAndLog(t *testing.T) {
 		said = append(said, l.Text)
 	}
 	all := strings.Join(said, "\n")
-	if progress != 100 || !strings.Contains(all, "1 pages, reading 1 to 1") || !strings.Contains(all, "succeeded") {
+	if progress != 100 || !strings.Contains(all, "pages in the file: 1, reading 1 to 1") || !strings.Contains(all, "succeeded") {
 		t.Fatalf("progress %d, log:\n%s", progress, all)
 	}
 	resp, _ := get(job.Outputs[0].URL, api.Server)

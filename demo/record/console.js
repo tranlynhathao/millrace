@@ -23,7 +23,7 @@ const get = async (path) => {
   const browser = await chromium.launch();
   for (const [width, height] of [[1280, 800], [390, 844]]) {
     for (const scheme of ["light", "dark"]) {
-      const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme });
+      const page = await browser.newPage({ viewport: { width, height }, colorScheme: scheme, deviceScaleFactor: 2 });
       page.on("console", (m) => m.type() === "error" && problems.push(`${width} ${scheme}: ${m.text()}`));
       page.on("pageerror", (e) => problems.push(`${width} ${scheme}: ${e.message}`));
       await page.goto(`${server}/console/`);

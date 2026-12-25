@@ -17,7 +17,7 @@ def run(params, inputs, out):
         if first > pages:
             raise millrace.Refused("no_such_page", f"the file has {pages} pages")
         last = min(pages, first - 1 + params["max_pages"])
-        print(f"{pages} pages, reading {first} to {last}")
+        print(f"pages in the file: {pages}, reading {first} to {last}")
         texts, characters = [], 0
         for number in range(first - 1, last):
             page = document[number]
