@@ -68,8 +68,8 @@ The API speaks the [Model Context Protocol](https://modelcontextprotocol.io) ove
     "headers": { "Authorization": "Bearer millrace-dev-key" } } } }
 ```
 
-The tool list follows the key's scopes and project. A call that loses its connection loses nothing: the job goes on, and
-an `idempotency_key` makes a repeated call the same job. `millctl mcp -root <folder>` offers the same over standard
+The tool list follows the key's scopes and project. A lost connection loses nothing: an `idempotency_key` makes a
+repeated call the same job. `millctl mcp -root <folder>` offers the same over standard
 input and output, for files on the agent's machine.
 
 ## Using it
@@ -150,7 +150,7 @@ manifests a newer one registered. CI upgrades from v0.4.0 under load, rolls back
 - **Random faults.** [`test/chaos`](test/chaos) kills the API, workers, NATS and Postgres and cuts the network between
   them under load, then asks the database and the webhook receiver: did every accepted job end exactly once, was any
   result changed afterwards, was every webhook heard, every approval counted once? A
-  [30-minute run](https://github.com/tranlynhathao/millrace/actions/runs/51832104743) took 2,033 jobs and 185 pipeline
+  [30-minute run](test/chaos/results/2026-12-25-30min.log) took 2,033 jobs and 185 pipeline
   runs through 162 kills and pauses and 81 network cuts, and the answer was yes to each.
 
 ## Measured
