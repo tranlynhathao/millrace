@@ -83,7 +83,7 @@ func TestBatches(t *testing.T) {
 			done := wait(ctx, t, job.ID)
 			want, attempts := "succeeded", 2
 			if i == 1 {
-				want, attempts = "dead", 3
+				want, attempts = "dead", 4 // the MAX_ATTEMPTS of a job
 			}
 			if done.State != want || done.Attempts != attempts {
 				t.Errorf("job %d is %s after %d attempts, want %s after %d", i, done.State, done.Attempts, want, attempts)
