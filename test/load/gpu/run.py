@@ -117,6 +117,8 @@ def sql(query):
 
 
 def services():
+    for folder in ("s3", "nats", "work"):
+        os.makedirs(f"{ROOT}/{folder}", exist_ok=True)
     sh("service postgresql start")
     sh("su postgres -c \"psql -c \\\"CREATE USER millrace PASSWORD 'millrace'\\\" -c 'CREATE DATABASE millrace OWNER millrace'\"")
     start("nats", ["./nats-server", "-js", "-sd", f"{ROOT}/nats"])
