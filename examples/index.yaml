@@ -1,0 +1,15 @@
+# A person reads the text taken out of a PDF before it goes into a search index:
+# millctl pipeline apply examples/index.yaml
+name: index
+revision: 1
+description: Takes the text out of a PDF and, once a person has read it, turns it into a vector.
+inputs:
+  description: The PDF.
+  min: 1
+  max: 1
+  types: [application/pdf]
+steps:
+  - { id: text, tool: pdf-text, inputs: [$inputs.0] }
+  - { id: check, approve: { message: "Read the text. Does it go into the index?", timeout: 24h }, after: [text] }
+  - { id: vector, tool: embed, inputs: [text/text.txt], after: [check] }
+outputs: [text/text.txt, vector/embedding.json]
