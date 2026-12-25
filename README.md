@@ -1,12 +1,12 @@
 # Millrace
 
 Millrace runs your programs and AI models as jobs behind one HTTP API: describe a program in a small file and it
-gets a queue, retries, workers that scale, pipelines, schedules, a web form and a place in any AI agent's tools. An
-accepted job is not lost, and a worker that dies neither loses nor doubles its result.
+gets a queue, retries, workers that scale, pipelines that can wait for a person, schedules, a web form and a place in
+any AI agent's tools. An accepted job is not lost, and a worker that dies neither loses nor doubles its result.
 
 **[See it](https://tranlynhathao.github.io/millrace/)**: recorded runs where a worker is killed, the queue stops and a
-burst of jobs arrives, one team's job passing another's queue of 200, a pipeline that does nothing twice, and a room
-that one of the tools rebuilt in 3D.
+burst of jobs arrives, one team's job passing another's queue of 200, an agent's run stopping for a person's yes, and a
+room that one of the tools rebuilt in 3D.
 
 <a href="https://tranlynhathao.github.io/millrace/#queue"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/outage.dark.svg">
@@ -36,12 +36,9 @@ cached it took about two and a half minutes (2 min 21 s and 2 min 36 s on two ru
 
 ```sh
 git clone --recurse-submodules https://github.com/tranlynhathao/millrace && cd millrace
-make up           # Postgres, NATS, object storage, the API and the four tools below
+make up           # Postgres, NATS, object storage, the API and the five tools below
 open http://localhost:58080   # the console; its key is millrace-dev-key
 make e2e          # use the tools, refuse bad jobs, kill a worker, stop the queue
-```
-
-```sh
 go install ./cmd/millctl && export MILLRACE_KEY=millrace-dev-key
 millctl run panorama -mode crop left.jpg right.jpg   # writes panorama.jpg
 millctl run scene -points 500000 room1.jpg room2.jpg # writes scene.glb
@@ -55,6 +52,7 @@ millctl run pdf-text paper.pdf                       # writes text.txt
 | [`scene`](tools/scene) | rebuilds a place in 3D with [Depth Anything 3 Small](https://huggingface.co/depth-anything/DA3-SMALL) | stays running, with its model in memory |
 | [`transcribe`](tools/transcribe) | writes down what a recording says, with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and Whisper tiny (both MIT) | a command for each job |
 | [`pdf-text`](tools/pdf-text) | takes the text out of a PDF with [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache 2.0 or BSD); no text recognition | stays running |
+| [`embed`](tools/embed) | turns a short text into a vector with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) (Apache 2.0) on ONNX Runtime (MIT), CPU | stays running, up to 16 jobs a call |
 
 `make monitoring` adds dashboards on port 53000 and traces on 53001. `make kind` installs the Helm chart in a local
 cluster, where KEDA adds workers as the queue grows. `make help` lists the rest.
@@ -66,35 +64,21 @@ cluster, where KEDA adds workers as the queue grows. `make help` lists the rest.
   <img src="docs/console.light.png" width="880" alt="The console showing a pipeline run: the steps left and right feed the step whole, all three succeeded in under half a second each, with their pictures below.">
 </picture>
 
-The API serves it at `/console/`. Drop files on a tool or pipeline, fill in the form its own description makes, follow
-progress and log, take the result, run it again as it was or changed, or put it on a schedule. It is static files that
-call the same API as every other client, and it works on a phone.
-
-The browser sends files straight to the object store, so a bucket of your own has to allow `PUT` and `GET` from the
-console's address (CORS). A job's log is what its program writes, and anyone whose key reads the project's jobs can
-read it; `millctl logs <job>` prints it too.
+The API serves it at `/console/`: run a tool or pipeline from a form made of its own description, follow progress and
+log, take the result, approve a waiting step. It calls the same API as every other client and works on a phone. A bucket
+of your own has to allow `PUT` and `GET` from its address (CORS). A job's log is what its program writes, and anyone
+whose key reads the project's jobs can read it.
 
 ## Schedules
 
-```sh
-millctl schedule create nightly -cron "0 6 * * 1-5" -tz Europe/London -tool pdf-text -skip-if-running report.pdf
-millctl schedule list                  # also: show, pause, resume, delete
-```
-
-- A schedule starts a tool or a pipeline with the same files each time, by five cron fields in a time zone. A time that
-  a clock change skips does not happen that day; one that comes twice happens once, unless the hour field is `*`.
-- Every API replica watches the clock. The one that locks a schedule's row writes the moment down and creates the job
-  in one transaction, so a moment starts once; a test runs two replicas against 60 due moments.
-- After an outage, the moments that passed become one start, which says how many it stands for.
-- Jobs run as the key that made the schedule, within its limits. A revoked or expired key starts nothing, and the
-  schedule pauses and says why. Every change is in the audit log.
+`millctl schedule create nightly -cron "0 6 * * 1-5" -tz Europe/London -tool pdf-text report.pdf` starts a tool or a
+pipeline with the same files each time; the console does it from a finished job. Any API replica may watch the clock and
+a moment starts once; moments missed in an outage become one start; a revoked or expired key pauses its schedules.
 
 ## Pipelines
 
 A `pipeline.yaml` names steps that are tools, where a file one step makes is another's input.
 [`examples/skyline.yaml`](examples/skyline.yaml) stitches two halves of a wide view side by side, then into one picture:
-
-<img src="demo/runs/pipeline-crop.jpg" width="880" alt="Old Québec seen across the river in one wide picture, made by the pipeline from five photos.">
 
 ```sh
 millctl pipeline apply examples/skyline.yaml
@@ -102,14 +86,29 @@ millctl pipeline run skyline photo1.jpg photo2.jpg photo3.jpg photo4.jpg photo5.
 millctl pipeline retry <run>   # after a failure: only the steps that failed, and what waits for them
 ```
 
-A step is a job, and the steps after it are created in the transaction that records its result. A step whose tool,
-revision, parameters and input bytes were seen before in the project takes the earlier result; `cache: false` turns
-that off.
+A step with `approve` in place of a tool waits for a person, as in [`examples/index.yaml`](examples/index.yaml):
+
+```yaml
+- { id: check, approve: { message: "Does this go into the index?", timeout: 24h }, after: [text] }
+```
+
+```sh
+millctl approvals                                 # what waits, and until when
+millctl approve <run> check "it reads well"       # or: reject; also buttons in the console
+```
+
+Deciding takes a key with the scope `approve`, which no other scope includes; a key made before 0.4.0 does not have it.
+The first answer counts, also between two API replicas; no answer by the deadline fails the step, and a retry asks
+again. Each decision is in the audit log, the webhook event `approval.waiting` says that somebody is needed, and an
+agent's `pipeline_status` says whom the run waits for.
+
+The steps after a job are created in the transaction that records its result. A step whose tool, revision, parameters
+and input bytes were seen before in the project takes the earlier result; `cache: false` turns that off.
 
 ## Projects, keys and webhooks
 
-A project sees only its own jobs, files, keys, schedules and audit log. A key has scopes (`submit`, `read`, `admin`;
-none includes another), an optional expiry and optional limits on requests a second, jobs running at once and jobs a
+A project sees only its own jobs, files, keys, schedules and audit log. A key has scopes (`submit`, `read`, `admin`,
+`approve`; none includes another), an optional expiry and optional limits on requests a second, jobs running at once and jobs a
 day. Only the hash of a key is stored, and a database trigger keeps the audit log append-only.
 
 ```sh
@@ -133,11 +132,10 @@ same keys:
     "headers": { "Authorization": "Bearer millrace-dev-key" } } } }
 ```
 
-The tool list follows the key's scopes and project. A call reports progress; one that times out or loses its connection
-loses nothing, since the job goes on and an `idempotency_key` makes a repeated call the same job. It is built with the
-official [Go SDK](https://github.com/modelcontextprotocol/go-sdk) 1.9.1 and does not offer the Tasks extension, which
-the SDK lacks. For an agent working with files on its own machine, `millctl mcp -root <folder>` offers the same tools
-over standard input and output.
+The tool list follows the key's scopes and project. A call that times out or loses its connection loses nothing: the job
+goes on, and an `idempotency_key` makes a repeated call the same job. It uses the official
+[Go SDK](https://github.com/modelcontextprotocol/go-sdk) and does not offer the Tasks extension, which the SDK lacks.
+`millctl mcp -root <folder>` offers the same tools over standard input and output, for files on the agent's machine.
 
 ## Add a tool
 
@@ -155,6 +153,16 @@ millctl tool test word-count                # holds it to a worker's contract, w
 [`millrace.py`](sdk/python/millrace.py) is the side a tool is written with and
 [`millrace_client.py`](sdk/python/millrace_client.py) the side that uses the service.
 
+**Batches.** A tool that stays running and says `run.batch: {max: 16, wait: 20ms}` gets the jobs that are waiting in one
+call (`millrace.serve_batch(function)` takes and returns a list). Each job keeps its own lease, progress, result and
+error: a bad input fails alone, jobs of a call that crashed are tried one by one, and a killed worker's jobs are all done
+again.
+
+**GPUs.** `gpu: {count: 1, memory: 8Gi}` in `tool.yaml` makes the chart ask for `nvidia.com/gpu`, tolerate the usual
+taint and, with memory given, require a node label `nvidia.com/gpu.memory` (NVIDIA's feature discovery sets it); KEDA
+takes the tool to no replicas when it has no work. The console and `GET /v1/jobs/<id>` say what a queued job waits for.
+This is tested in kind with a GPU that is only announced to Kubernetes (`make kind-gpu`), **not on a real GPU**.
+
 ## Install a release
 
 [Releases](https://github.com/tranlynhathao/millrace/releases) have `millctl`, `api` and `worker` for Linux and macOS,
@@ -163,9 +171,9 @@ store are yours to provide ([`values.yaml`](deploy/chart/values.yaml)). Images, 
 [cosign](https://docs.sigstore.dev) by the workflow that built them.
 
 ```sh
-helm install millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --version 0.3.0 -f values.yaml
-cosign verify ghcr.io/tranlynhathao/millrace/api:0.3.0 \
-  --certificate-identity https://github.com/tranlynhathao/millrace/.github/workflows/release.yml@refs/tags/v0.3.0 \
+helm install millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --version 0.4.0 -f values.yaml
+cosign verify ghcr.io/tranlynhathao/millrace/api:0.4.0 \
+  --certificate-identity https://github.com/tranlynhathao/millrace/.github/workflows/release.yml@refs/tags/v0.4.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
@@ -173,30 +181,30 @@ There is no image of `panorama`: its engine has no licence yet, so you build it 
 
 ## Measured
 
-Three `panorama` workers, two small photos a job; the service and the load share one GitHub Actions machine with 4 CPU
-cores. Every change was measured twice, on two machines, beside the code from before projects took turns.
+On a GitHub Actions machine with 4 CPU cores that runs the service and the load together.
 
-**One job behind another team's 200.** Project A submits 200 jobs, then project B one. Six runs of each:
+**What the service adds to a job**, with a tool that does nothing
+([`test/load/overhead`](test/load/overhead)); median of six runs on three machines, before and after the two log writes
+of a job were folded into writes it makes anyway:
 
-| | B's job was done after | A's last job was done after |
+| | Before | Now |
 |---|---|---|
-| In order of arrival (before) | 51.9 to 52.5 s | 51.6 to 52.4 s |
-| In turns (now) | 0.9 to 1.2 s | 51.6 to 52.1 s |
+| Database transactions a job, at 100 jobs/s | 8.0 | 6.0 |
+| Added time, median, at 20 / 100 / 200 jobs/s | 5.9 / 5.3 / 6.6 ms | 4.7 / 4.2 / 4.6 ms |
 
-**Steady load**, one minute at each rate, median time from a job's creation to its end, before → now:
+In every one of the six pairs the median was lower after. The 99th percentile (from 4 ms to over 100 ms) and the rate at
+which a queue of 5000 such jobs was drained (170 to 690 jobs/s) swung too much between runs to show a change. Of the
+6 ms now traced for a lone job, the largest parts are accepting the request (2.0) and the queue and claim (1.6).
 
-| Jobs offered | First machine | Second, slower machine |
-|---|---|---|
-| 2 a second | 0.48 → 0.48 s | 0.61 → 0.61 s |
-| 4 a second | 0.49 → 0.49 s | 2.0 → 2.0 s |
-| 6 a second | 6.2 → 8.1 s | 18.1 → 18.3 s |
-| 8 a second | 19.4 → 18.8 s | 32.2 → 32.5 s |
+**One job behind another team's 200** (`panorama`, three workers). Six runs of each: in order of arrival B's job was done
+after 51.9 to 52.5 s, in turns after 0.9 to 1.2 s; A's last job was done at the same time either way.
 
-Every accepted job finished. A stitch took 0.54 s on the first machine and 0.78 s on the second; beyond what three
-workers can do, the queue grows. At 6 a second the first machine was slower with the change; the second did not repeat
-it. At 8 a second on the second machine the load generator could not start 10 of 480 jobs, with either version. The raw
-results are in [`test/load/results`](test/load/results), and `gh workflow run record.yml -f baseline=969fb1d` repeats
-both.
+**At 6 jobs a second**, near what three `panorama` workers can do, one machine had measured the code with turns slower
+(8.1 s against 6.2 s). Five more runs of each, alternated on a third machine, gave a median of 6.8 s against 7.1 s for
+the code before turns, with overlapping ranges: the difference was noise.
+
+The raw results are in [`test/load/results`](test/load/results); `gh workflow run measure.yml -f baseline=<commit>`
+repeats the measurements.
 
 ## Next to other tools
 
@@ -211,6 +219,7 @@ have is a program or a model that you want to offer as it is.
 | Hosted service | no | yes | yes | yes | yes |
 | Licence | Apache 2.0 | MIT | MIT | Apache 2.0 | AGPLv3 or commercial |
 
+Millrace can wait for a person between two steps of a pipeline, not inside a job.
 Temporal runs long workflows written as code, with timers and signals. Hatchet needs only Postgres and has priorities.
 Trigger.dev pauses a task for a person's approval. Windmill makes forms and apps for scripts and also offers them to AI
 agents over MCP. What Millrace keeps to: the program needs no SDK and gets none of the service's credentials, and a new
