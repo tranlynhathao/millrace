@@ -79,6 +79,12 @@ func TestGPU(t *testing.T) {
 			`[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"1"}]`).Run()
 	})
 
+	// The scheduler goes by what the node has allocatable, which follows the
+	// capacity only at the kubelet's next report.
+	until("the node offers no GPU", func() bool {
+		return kubectl("get", "node", "millrace-control-plane", "-o", `jsonpath={.status.allocatable.nvidia\.com/gpu}`) == "0"
+	})
+
 	var err error
 	job, err = api.Submit(ctx, uuid.NewString(), client.Request{Tool: "gpu-trial"})
 	if err != nil {
