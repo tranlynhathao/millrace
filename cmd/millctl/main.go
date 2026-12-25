@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/tranlynhathao/millrace/client"
+	"github.com/tranlynhathao/millrace/internal/version"
 )
 
 const usage = `usage: millctl tools
@@ -56,6 +57,10 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 || strings.HasSuffix(args[0], "-h") || args[0] == "--help" {
 		fmt.Fprint(os.Stderr, usage)
 		return flag.ErrHelp
+	}
+	if args[0] == "version" {
+		fmt.Println(version.Version)
+		return nil
 	}
 	if args[0] == "tool" {
 		return toolCommand(ctx, args[1:])

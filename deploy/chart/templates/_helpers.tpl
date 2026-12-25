@@ -5,7 +5,7 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 
 {{- define "millrace.image" -}}
-{{ required "Set api.image.repository and tools.<name>.image.repository: no images are published." .image.repository }}:{{ .image.tag | default .root.Chart.AppVersion }}
+{{ required "Set tools.<name>.image.repository to the image of the tool." .image.repository }}:{{ .image.tag | default .root.Chart.AppVersion }}
 {{- end }}
 
 {{/* Settings both programs read. Secrets come from the Secret, everything else from here. */}}

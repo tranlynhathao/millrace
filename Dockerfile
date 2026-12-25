@@ -7,7 +7,9 @@ RUN go mod download
 COPY client client
 COPY cmd cmd
 COPY internal internal
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/api ./cmd/worker
+ARG VERSION=dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X github.com/tranlynhathao/millrace/internal/version.Version=${VERSION}" \
+    -o /out/ ./cmd/api ./cmd/worker
 
 # What a tool's image copies: the worker, and the helper for tools in Python.
 FROM scratch AS worker

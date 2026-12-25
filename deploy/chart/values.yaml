@@ -20,10 +20,10 @@ config:
     bucket: millrace
     secure: false
 
-# No images are published. Build them with `docker compose -f deploy/compose/compose.yaml build`,
-# push them to a registry your cluster can read, and name them here. The tag defaults to the chart's appVersion.
+# Releases publish images of the API and of the tools scene, transcribe and pdf-text; the tag defaults to
+# the chart's appVersion. For your own tools, and for panorama, build an image and name it here.
 api:
-  image: { repository: "", tag: "", pullPolicy: IfNotPresent }
+  image: { repository: ghcr.io/tranlynhathao/millrace/api, tag: "", pullPolicy: IfNotPresent }
   replicas: 2
   resources:
     requests: { cpu: 50m, memory: 64Mi }
@@ -34,7 +34,7 @@ api:
 #
 #   tools:
 #     scene:
-#       image: { repository: registry.example.com/scene, tag: "1", pullPolicy: IfNotPresent }
+#       image: { repository: ghcr.io/tranlynhathao/millrace/scene, tag: "", pullPolicy: IfNotPresent }
 #       slots: 1                  # jobs a worker runs at once
 #       resources:
 #         requests: { cpu: "1", memory: 1Gi }
