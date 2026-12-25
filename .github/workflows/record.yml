@@ -30,7 +30,14 @@ jobs:
             for try in 1 2 3 4; do go run ./demo/record -out runs $scenario && break; test $try != 4; done
           done
       - run: go run ./demo/record -out runs scene
+      - name: Look at the console in a browser
+        run: |
+          MILLRACE_KEY=millrace-dev-key go run ./cmd/millctl run pdf-text test/data/mill.pdf
+          npm install --prefix "$RUNNER_TEMP/browser" playwright@1.66.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node demo/record/console.js runs
       - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
         with: { name: compose, path: runs }
 
   kubernetes:
