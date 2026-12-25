@@ -1,6 +1,6 @@
 COMPOSE := docker compose -f deploy/compose/compose.yaml
 
-.PHONY: help test lint engine up monitoring down logs e2e kind kind-e2e kind-down diagram
+.PHONY: help test lint engine up monitoring down logs e2e console-test kind kind-e2e kind-down diagram
 
 help: ## Show the targets
 	@awk -F ':.*## ' '/^[a-z0-9-]+:.*## / { printf "%-12s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -32,6 +32,13 @@ logs: ## Follow the logs of the api and the tools
 
 e2e: ## Check the running service end to end; after `make monitoring`, its traces too with E2E_TRACES=http://localhost:53001
 	E2E_COMPOSE=1 go test -tags e2e -count 1 -v ./test/e2e
+
+PLAYWRIGHT := .build/playwright
+
+console-test: ## Use the running console in a browser, at a phone's width and a laptop's
+	test -d $(PLAYWRIGHT)/node_modules/playwright || npm install --silent --prefix $(PLAYWRIGHT) playwright@1.66.1
+	$(PLAYWRIGHT)/node_modules/.bin/playwright install --with-deps chromium
+	NODE_PATH=$(PLAYWRIGHT)/node_modules node --test --test-concurrency=1 test/console/console.test.js
 
 # Every command names the cluster, so none can reach another one by accident.
 KUBECTL := kubectl --context kind-millrace

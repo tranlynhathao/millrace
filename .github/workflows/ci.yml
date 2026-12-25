@@ -53,6 +53,12 @@ jobs:
         env: { WEBHOOK_ALLOW: 172.16.0.0/12 }
       - run: make e2e
         env: { E2E_TRACES: "http://localhost:53001", E2E_WEBHOOKS: "1", WEBHOOK_ALLOW: 172.16.0.0/12 }
+      - name: The console in a browser
+        run: mkdir -p shots && make console-test
+        env: { SHOTS: "${{ github.workspace }}/shots" }
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: console, path: shots }
       - name: Service logs
         if: failure()
         run: docker compose -f deploy/compose/compose.yaml --profile monitoring logs --tail 200

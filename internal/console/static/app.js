@@ -1,7 +1,9 @@
 // The console: a few views over the public API. Everything from the server is
 // put on the page as text, never as markup.
 
-const view = document.getElementById("view");
+import { begin, runView as startView } from "./run.js";
+
+export const view = document.getElementById("view");
 const notice = document.getElementById("notice");
 const tabs = document.getElementById("tabs");
 const signOut = document.getElementById("out");
@@ -12,7 +14,8 @@ const DONE = ["succeeded", "failed", "dead"];
 let key = sessionStorage.getItem("millrace.key") || "";
 let me = null;
 // Each view runs under a token: a newer view ends the older one's updates.
-let current = 0;
+let latest = 0;
+export const current = () => latest;
 
 function fill(el, attrs, children) {
   for (const [name, value] of Object.entries(attrs || {})) {
@@ -24,7 +27,7 @@ function fill(el, attrs, children) {
   return el;
 }
 
-const h = (tag, attrs, ...children) => fill(document.createElement(tag), attrs, children);
+export const h = (tag, attrs, ...children) => fill(document.createElement(tag), attrs, children);
 const svg = (tag, attrs, ...children) => fill(document.createElementNS("http://www.w3.org/2000/svg", tag), attrs, children);
 
 class Refused extends Error {
@@ -34,7 +37,7 @@ class Refused extends Error {
   }
 }
 
-async function api(path, options = {}) {
+export async function api(path, options = {}) {
   const response = await fetch(path, {
     ...options,
     headers: { Authorization: "Bearer " + key, ...(options.headers || {}) },
@@ -48,7 +51,7 @@ async function api(path, options = {}) {
   return body;
 }
 
-function say(text) {
+export function say(text) {
   notice.textContent = text || "";
   notice.hidden = !text;
 }
@@ -57,25 +60,25 @@ function say(text) {
 // load asks for more by returning true.
 function every(ms, token, load) {
   const tick = async () => {
-    if (token !== current) return;
+    if (token !== latest) return;
     let again = true;
     if (!document.hidden) {
       try {
         again = await load();
         say("");
       } catch (e) {
-        if (token !== current) return;
+        if (token !== latest) return;
         say(e.message);
         again = !(e instanceof Refused && [401, 403, 404].includes(e.status));
       }
     }
-    if (again && token === current) setTimeout(tick, ms);
+    if (again && token === latest) setTimeout(tick, ms);
   };
   return tick();
 }
 
-const short = (id) => id.slice(0, 8);
-const can = (scope) => me?.key.scopes.includes(scope);
+export const short = (id) => id.slice(0, 8);
+export const can = (scope) => me?.key.scopes.includes(scope);
 
 function ago(time) {
   const s = Math.max(0, (Date.now() - new Date(time)) / 1000);
@@ -93,7 +96,7 @@ function span(from, to) {
   return `${Math.floor(ms / 60000)} min ${Math.round((ms % 60000) / 1000)} s`;
 }
 
-function size(bytes) {
+export function size(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1 << 20) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1 << 20)).toFixed(1)} MB`;
@@ -132,7 +135,7 @@ function jobsView(token, id) {
   const load = async () => {
     const wanted = state.value;
     const { jobs } = await api(`/v1/jobs?limit=60&state=${wanted}`);
-    if (token !== current) return false;
+    if (token !== latest) return false;
     keep(list, JSON.stringify([jobs.map((j) => [j.id, j.state, j.attempts]), Math.floor(Date.now() / 10000), id]), () =>
       jobs.length
         ? jobs.map((j) => h("li", {},
@@ -140,7 +143,7 @@ function jobsView(token, id) {
               h("span", { class: `dot ${j.state}`, "aria-hidden": "true" }),
               h("span", { class: "what" }, h("b", {}, j.tool), h("small", {}, j.step ? `step ${j.step}` : short(j.id))),
               h("span", { class: "when" }, h("span", {}, j.state), h("small", {}, ago(j.created_at))))))
-        : h("li", {}, empty(wanted ? `No ${wanted} jobs.` : "No jobs yet. Send one with millctl, the API or an agent.")));
+        : h("li", {}, empty(wanted ? `No ${wanted} jobs.` : "No jobs yet. Run a tool under Tools, or send one with millctl, the API or an agent.")));
     return true;
   };
   state.addEventListener("change", () => {
@@ -156,8 +159,9 @@ function jobDetail(token, id, into) {
   const meter = h("div", {});
   const facts = h("dl", {});
   const files = h("div", { class: "files" });
+  const again = h("div", {});
   const log = h("pre", { class: "log", tabindex: "0", "aria-label": "Log" });
-  into.replaceChildren(h("a", { class: "back", href: "#jobs" }, "← All jobs"), head, meter, files,
+  into.replaceChildren(h("a", { class: "back", href: "#jobs" }, "← All jobs"), head, meter, files, again,
     h("h2", {}, "Log"), log, facts);
   let after = 0;
   let lines = 0;
@@ -165,7 +169,7 @@ function jobDetail(token, id, into) {
   every(1000, token, async () => {
     const job = await api(`/v1/jobs/${encodeURIComponent(id)}`);
     const got = await api(`/v1/jobs/${encodeURIComponent(id)}/log?after=${after}`);
-    if (token !== current) return false;
+    if (token !== latest) return false;
     const done = DONE.includes(job.state);
 
     const following = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
@@ -202,6 +206,9 @@ function jobDetail(token, id, into) {
     keep(files, JSON.stringify([job.state, (job.outputs || []).map((o) => o.name)]), () =>
       (job.outputs || []).map(output));
 
+    keep(again, JSON.stringify([done]), () => done && !job.run && can("submit")
+      && repeat("tool", job.tool, job.id, job));
+
     keep(facts, JSON.stringify([job.state, job.worker, job.attempts]), () => [
       fact("Job", job.id), fact("Parameters", h("code", {}, JSON.stringify(job.params ?? {}))),
       job.result && fact("Result", h("code", {}, JSON.stringify(job.result))),
@@ -214,7 +221,23 @@ function jobDetail(token, id, into) {
   });
 }
 
-const fact = (name, value) => [h("dt", {}, name), h("dd", {}, value)];
+export const fact = (name, value) => [h("dt", {}, name), h("dd", {}, value)];
+
+// repeat offers to start a finished job or run again with the same files, as
+// it was or with changes.
+function repeat(kind, name, id, was) {
+  return h("div", { class: "actions" },
+    h("button", { type: "button", onclick: async (e) => {
+      e.target.disabled = true;
+      try {
+        await begin(kind, name, was.params, was.inputs);
+      } catch (error) {
+        say(error.message);
+        e.target.disabled = false;
+      }
+    } }, "Run again"),
+    h("a", { class: "button", href: `#${kind}s/${name}/${id}` }, "Change and run"));
+}
 
 // output shows a file a job made: a picture as itself, text as its first
 // lines, anything else as a link.
@@ -238,7 +261,7 @@ function output(o) {
 async function toolsView(token) {
   view.replaceChildren(h("h1", {}, "Tools"), empty("Loading"));
   const { tools } = await api("/v1/tools");
-  if (token !== current) return;
+  if (token !== latest) return;
   view.replaceChildren(h("h1", {}, "Tools"), tools.length
     ? h("div", { class: "cards" }, tools.map(toolCard))
     : empty("No tools yet: a tool appears when a worker that has it starts."));
@@ -255,7 +278,8 @@ function toolCard(t) {
       h("span", {}, h("small", {}, "makes"), (t.outputs || []).map((o) => o.name).join(", "))),
     params.length > 0 && h("dl", {}, params.map(([name, p]) => fact(name,
       [p.description || p.type, p.default !== undefined && h("small", {}, ` default ${JSON.stringify(p.default)}`)]))),
-    h("pre", { tabindex: "0", "aria-label": `Run ${t.name}` }, h("code", {}, `millctl run ${t.name} file …`)));
+    can("submit") && h("div", { class: "actions" }, h("a", { class: "button", href: `#tools/${t.name}` }, "Run")),
+    h("pre", { tabindex: "0", "aria-label": `${t.name} from a terminal` }, h("code", {}, `millctl run ${t.name} file …`)));
 }
 
 const NAMES = { "audio/wave": "WAV", "audio/mpeg": "MP3", "application/ogg": "OGG" };
@@ -266,20 +290,21 @@ const kind = (type) => NAMES[type] || type.replace(/^(image|audio|application|te
 async function pipelinesView(token) {
   view.replaceChildren(h("h1", {}, "Pipelines"), empty("Loading"));
   const { pipelines } = await api("/v1/pipelines");
-  if (token !== current) return;
+  if (token !== latest) return;
   const runs = h("div", {});
   view.replaceChildren(h("h1", {}, "Pipelines"),
     ...(pipelines.length
       ? pipelines.map((p) => h("article", { class: "panel" },
           h("div", { class: "bar" }, h("h2", {}, p.name), h("small", {}, `revision ${p.revision}`)),
           h("p", {}, p.description),
+          can("submit") && h("div", { class: "actions" }, h("a", { class: "button", href: `#pipelines/${p.name}` }, "Run")),
           graph(p.steps.map((s) => ({ ...s, needs: needs(s) })), p.steps.some((s) => (s.inputs || []).some((r) => r.startsWith("$inputs"))))))
       : [empty("No pipelines yet. Apply one with: millctl pipeline apply examples/rooms.yaml")]),
     can("read") ? h("section", {}, h("h2", {}, "Runs"), runs) : "");
   if (!can("read")) return;
   every(2000, token, async () => {
     const got = await api("/v1/runs?limit=30");
-    if (token !== current) return false;
+    if (token !== latest) return false;
     keep(runs, JSON.stringify([got.runs.map((r) => [r.id, r.state]), Math.floor(Date.now() / 10000)]), () =>
       got.runs.length
         ? h("ul", { class: "jobs panel" }, got.runs.map((r) => h("li", {}, h("a", { href: `#runs/${r.id}` },
@@ -367,11 +392,12 @@ function graph(steps, takesFiles) {
 
 function runView(token, id) {
   const head = h("div", {}), drawing = h("div", {}), files = h("div", { class: "files" });
+  const again = h("div", {});
   view.replaceChildren(h("a", { class: "back always", href: "#pipelines" }, "← Pipelines"),
-    h("article", { class: "panel" }, head, drawing, files));
+    h("article", { class: "panel" }, head, drawing, files, again));
   const load = async () => {
     const run = await api(`/v1/runs/${encodeURIComponent(id)}`);
-    if (token !== current) return false;
+    if (token !== latest) return false;
     const steps = run.steps;
     const retry = run.state === "failed" && can("submit") && h("button", { type: "button", onclick: async (e) => {
       e.target.disabled = true;
@@ -397,6 +423,8 @@ function runView(token, id) {
         h("small", {}, s.error || (s.cached_from ? `result of job ${short(s.cached_from)}` : span(s.started_at, s.finished_at)))))),
     ]);
     keep(files, JSON.stringify((run.outputs || []).map((o) => o.name)), () => (run.outputs || []).map(output));
+    keep(again, run.state, () => run.state !== "running" && can("submit")
+      && repeat("pipeline", run.pipeline, run.id, run));
     return run.state === "running";
   };
   every(1000, token, load);
@@ -417,7 +445,7 @@ function schedulesView(token, name) {
   view.replaceChildren(h("h1", {}, "Schedules"), list);
   every(5000, token, async () => {
     const { schedules } = await api("/v1/schedules");
-    if (token !== current) return false;
+    if (token !== latest) return false;
     keep(list, JSON.stringify([schedules, Math.floor(Date.now() / 10000)]), () => (schedules.length
       ? h("ul", { class: "jobs panel" }, schedules.map((s) => h("li", {}, h("a", { href: `#schedules/${s.name}` },
           h("span", { class: `dot ${s.paused ? "paused" : s.last ? became(s.last) : "waiting"}`, "aria-hidden": "true" }),
@@ -436,7 +464,7 @@ function scheduleView(token, name) {
   const path = `/v1/schedules/${encodeURIComponent(name)}`;
   const load = async () => {
     const s = await api(path);
-    if (token !== current) return false;
+    if (token !== latest) return false;
     const act = (label, method, suffix, then, twice) => h("button", { type: "button", class: "quiet", onclick: async (e) => {
       const button = e.target;
       if (twice && button.dataset.sure !== "yes") {
@@ -518,7 +546,7 @@ async function keysView(token) {
 
   const load = async () => {
     const { keys } = await api("/v1/keys");
-    if (token !== current) return;
+    if (token !== latest) return;
     const columns = ["Name", "Starts with", "May", "Created", "Expires", ""];
     table.replaceChildren(h("table", {}, head(columns), h("tbody", {}, keys.map((k) => {
       const gone = k.revoked_at ? "revoked" : k.expires_at && new Date(k.expires_at) < new Date() ? "expired" : "";
@@ -559,7 +587,7 @@ async function auditView(token) {
   let before = 0;
   const load = async () => {
     const { events } = await api(`/v1/audit?limit=50&before=${before}`);
-    if (token !== current) return;
+    if (token !== latest) return;
     body.append(...(events || []).map((e) => {
       const who = e.actor.match(/^key (\S+) (.*)$/);
       return row(columns, [
@@ -596,7 +624,7 @@ function signIn(problemText) {
 }
 
 function leave(why) {
-  current++;
+  latest++;
   key = "";
   me = null;
   sessionStorage.removeItem("millrace.key");
@@ -625,8 +653,8 @@ const sections = [
 
 function route() {
   if (!me) return;
-  const token = ++current;
-  const [name, id] = location.hash.slice(1).split("/");
+  const token = ++latest;
+  const [name, id, earlier] = location.hash.slice(1).split("/");
   const allowed = sections.filter(([, , scope]) => !scope || can(scope));
   const page = name === "runs" && can("read") ? "runs"
     : allowed.some(([n]) => n === name) ? name : allowed[0][0];
@@ -634,11 +662,13 @@ function route() {
     h("a", { href: "#" + n, "aria-current": n === page || (page === "runs" && n === "pipelines") ? "page" : null }, label)));
   say("");
   const views = {
-    jobs: () => jobsView(token, id), tools: () => toolsView(token), pipelines: () => pipelinesView(token),
+    jobs: () => jobsView(token, id),
+    tools: () => (id ? startView(token, "tool", id, earlier) : toolsView(token)),
+    pipelines: () => (id ? startView(token, "pipeline", id, earlier) : pipelinesView(token)),
     runs: () => runView(token, id), schedules: () => schedulesView(token, id),
     keys: () => keysView(token), audit: () => auditView(token),
   };
-  Promise.resolve(views[page]()).catch((e) => token === current && say(e.message));
+  Promise.resolve(views[page]()).catch((e) => token === latest && say(e.message));
 }
 
 window.addEventListener("hashchange", route);

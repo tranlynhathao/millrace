@@ -15,6 +15,7 @@ func TestConsole(t *testing.T) {
 		"/console/":        "Millrace console",
 		"/console/app.js":  "/v1/jobs",
 		"/console/app.css": "Familjen Grotesk",
+		"/console/run.js":  "/v1/uploads",
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
