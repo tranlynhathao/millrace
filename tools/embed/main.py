@@ -4,13 +4,14 @@ import json
 
 import numpy as np
 import onnxruntime
-from tokenizers import Tokenizer
+from tokenizers import Padding, Tokenizer, Truncation
 
 import millrace
 
-tokenizer = Tokenizer.from_file("/model/tokenizer.json")
-tokenizer.enable_truncation(256)
-tokenizer.enable_padding()
+editable = Tokenizer.from_file("/model/tokenizer.json")
+editable.truncation = Truncation(max_length=256)
+editable.padding = Padding()  # to the longest text of the batch
+tokenizer = editable.compile()
 model = onnxruntime.InferenceSession("/model/model.onnx", providers=["CPUExecutionProvider"])
 
 
