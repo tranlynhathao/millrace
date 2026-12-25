@@ -1,14 +1,14 @@
 {
- "recorded": "2026-12-23T13:16:11Z",
+ "recorded": "2026-12-25T03:36:44Z",
  "machine": "a GitHub Actions machine with 4 CPU cores (amd64)",
- "start_ms": 934,
+ "start_ms": 723,
  "run_ms": [
-  1149,
-  996,
-  1034,
-  990,
-  1044,
-  1045
+  557,
+  697,
+  546,
+  516,
+  481,
+  493
  ],
  "made": {
   "points": 120000,

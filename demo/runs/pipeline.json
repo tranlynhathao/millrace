@@ -1,0 +1,82 @@
+{
+ "recorded": "2026-12-25T03:36:07Z",
+ "machine": "a GitHub Actions machine with 4 CPU cores (amd64)",
+ "runs": [
+  {
+   "corners": "crop",
+   "ms": 790,
+   "steps": [
+    {
+     "id": "left",
+     "cached": false,
+     "worker": "worker 1",
+     "from": 10,
+     "to": 412
+    },
+    {
+     "id": "right",
+     "cached": false,
+     "worker": "worker 2",
+     "from": 10,
+     "to": 413
+    },
+    {
+     "id": "whole",
+     "cached": false,
+     "worker": "worker 3",
+     "from": 420,
+     "to": 790
+    }
+   ]
+  },
+  {
+   "corners": "crop",
+   "ms": 30,
+   "steps": [
+    {
+     "id": "left",
+     "cached": true,
+     "from": 6,
+     "to": 16
+    },
+    {
+     "id": "right",
+     "cached": true,
+     "from": 7,
+     "to": 16
+    },
+    {
+     "id": "whole",
+     "cached": true,
+     "from": 22,
+     "to": 30
+    }
+   ]
+  },
+  {
+   "corners": "fill",
+   "ms": 469,
+   "steps": [
+    {
+     "id": "left",
+     "cached": true,
+     "from": 4,
+     "to": 14
+    },
+    {
+     "id": "right",
+     "cached": true,
+     "from": 4,
+     "to": 14
+    },
+    {
+     "id": "whole",
+     "cached": false,
+     "worker": "worker 3",
+     "from": 18,
+     "to": 469
+    }
+   ]
+  }
+ ]
+}

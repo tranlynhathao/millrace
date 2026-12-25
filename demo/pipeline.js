@@ -2,7 +2,7 @@
 // and with another last step.
 
 const $ = (id) => document.getElementById(id);
-const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+const seconds = (ms) => (ms < 100 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 let runs = [];
 
 function show(i) {

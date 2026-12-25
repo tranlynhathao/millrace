@@ -1,10 +1,11 @@
 # Millrace
 
-Turns programs and AI models into tools that other software can rely on. Write one file that describes your program;
-Millrace gives it an HTTP API, a queue, workers that scale, and a place in the tool list of any AI agent.
+Millrace runs your programs and AI models as jobs behind one HTTP API: describe a program in a small file and it
+gets a queue, retries, workers that scale, pipelines, a console and a place in the tool list of any AI agent. An
+accepted job is not lost, and a worker that dies neither loses nor doubles its result.
 
-**[Watch it fail](https://tranlynhathao.github.io/millrace/)**: recorded runs where a worker is killed, the queue stops
-and a burst of jobs arrives, and a room that one of the tools rebuilt in 3D from two photos.
+**[See it](https://tranlynhathao.github.io/millrace/)**: recorded runs where a worker is killed, the queue stops and a
+burst of jobs arrives, a pipeline that does nothing twice, and a room that one of the tools rebuilt in 3D.
 
 <a href="https://tranlynhathao.github.io/millrace/#queue"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/outage.dark.svg">
@@ -30,9 +31,10 @@ and a burst of jobs arrives, and a room that one of the tools rebuilt in 3D from
   addresses and passwords that its worker holds.
 - **One trace per job.** OpenTelemetry spans run from the request through the queue to each step of the worker.
 
-## Run it
+## Start in five minutes
 
-Needs Docker and Go.
+Needs Docker and Go 1.27. `make up` builds everything from source; on a 4-core GitHub Actions machine with nothing
+cached it took 2 min 13 s.
 
 ```sh
 git clone --recurse-submodules https://github.com/tranlynhathao/millrace && cd millrace
@@ -61,6 +63,27 @@ millctl run pdf-text paper.pdf                       # writes text.txt
 `make kind` installs the Helm chart in a local cluster, where KEDA adds workers as the queue grows, and
 `make kind-e2e` checks it. `make help` lists the rest.
 
+## Install a release
+
+[Releases](https://github.com/tranlynhathao/millrace/releases) have `millctl`, `api` and `worker` for Linux and macOS,
+images for amd64 and arm64 with a software bill of materials, and the Helm chart. Postgres, NATS and an
+S3-compatible store are yours to provide; [`deploy/chart/values.yaml`](deploy/chart/values.yaml) says what the chart
+reads, and [`deploy/kind/values.yaml`](deploy/kind/values.yaml) is a filled-in example.
+
+```sh
+helm install millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --version 0.2.0 -f values.yaml
+```
+
+Images, chart and checksums are signed with [cosign](https://docs.sigstore.dev) by the workflow that built them:
+
+```sh
+cosign verify ghcr.io/tranlynhathao/millrace/api:0.2.0 \
+  --certificate-identity https://github.com/tranlynhathao/millrace/.github/workflows/release.yml@refs/tags/v0.2.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+There is no image of `panorama`: its engine has no licence yet, so you build it yourself.
+
 ## Console
 
 The API serves a page at `http://localhost:58080`; paste a key into it (`millrace-dev-key` after `make up`). It shows
@@ -75,12 +98,14 @@ should not print what they must not see. `millctl logs <job>` prints it too.
 ## Pipelines
 
 A `pipeline.yaml` names steps that are tools, where a file one step makes is another's input. Steps that do not need
-each other run side by side. [`examples/rooms.yaml`](examples/rooms.yaml) stitches two sides of a place and rebuilds it
-in 3D from the two pictures:
+each other run side by side. [`examples/skyline.yaml`](examples/skyline.yaml) stitches two halves of a wide view at the
+same time, then the halves into one picture:
+
+<img src="demo/runs/pipeline-crop.jpg" width="880" alt="Old Québec seen across the river in one wide picture, made by the pipeline from five photos.">
 
 ```sh
-millctl pipeline apply examples/rooms.yaml
-millctl pipeline run rooms left1.jpg left2.jpg right1.jpg right2.jpg
+millctl pipeline apply examples/skyline.yaml
+millctl pipeline run skyline photo1.jpg photo2.jpg photo3.jpg photo4.jpg photo5.jpg
 millctl pipeline retry <run>   # after a failure: only the steps that failed, and what waits for them
 ```
 
@@ -245,18 +270,49 @@ The same client submits and follows pipeline runs, and `verify_webhook` checks a
 
 ## Load
 
-Three `panorama` workers, two small photos a job, one minute at each rate. Everything, the load generator included, shares one
-4-core GitHub Actions machine.
+Three `panorama` workers, two small photos a job, one minute at each rate. Everything, the load generator included,
+shares one GitHub Actions machine with 4 CPU cores. Times are from the job's creation to its end.
 
 | Jobs offered | Accepted and finished | Median time | 95th percentile |
 |---|---|---|---|
-| 2 a second | 121 of 121 | 0.48 s | 0.50 s |
-| 4 a second | 241 of 241 | 0.48 s | 0.52 s |
-| 6 a second | 361 of 361 | 6.0 s | 11.1 s |
-| 8 a second | 481 of 481 | 18.4 s | 35.0 s |
+| 2 a second | 120 of 120 | 0.57 s | 0.59 s |
+| 4 a second | 241 of 241 | 0.68 s | 0.76 s |
+| 6 a second | 361 of 361 | 13.7 s | 25.7 s |
+| 8 a second | 480 of 480 | 29.4 s | 54.8 s |
 
-Three workers are full at about 5 jobs a second. Beyond that the queue grows and jobs finish later; none is lost.
-The [Record workflow](.github/workflows/record.yml) makes these numbers and the runs on the replay page.
+A stitch took 0.69 s (median), so three workers are full a little above 4 jobs a second. Beyond that the queue grows
+and jobs finish later; none was lost. GitHub's machines differ: on another run the same code gave 0.54 s at 4 a second
+and 9.8 s at 6.
+
+The same machine also measured commit 4a01613, from before projects, pipelines, webhooks and job logs: 0.66 s at 4 a
+second and 13.2 s at 6, so those features cost a few percent here. The raw results are in
+[`test/load/results`](test/load/results); the [Record workflow](.github/workflows/record.yml), run with
+`gh workflow run record.yml -f baseline=4a01613`, repeats both.
+
+## Next to other tools
+
+Temporal, Hatchet, Trigger.dev and Windmill are older, far more used and do much more. Pick one of them unless what you
+have is a program or a model that you want to offer as it is.
+
+| | Millrace | [Temporal](https://github.com/temporalio/temporal) | [Hatchet](https://github.com/hatchet-dev/hatchet) | [Trigger.dev](https://github.com/triggerdotdev/trigger.dev) | [Windmill](https://github.com/windmill-labs/windmill) |
+|---|---|---|---|---|---|
+| You write | a program and a `tool.yaml` | workflows with an SDK | tasks with an SDK | tasks in TypeScript | scripts and flows |
+| Sleep or wait inside a job | no | yes | yes | yes | yes |
+| Run on a schedule | no | yes | yes | yes | yes |
+| Hosted service | no | yes | yes | yes | yes |
+| Licence | Apache 2.0 | MIT | MIT | Apache 2.0 | AGPLv3 or commercial |
+
+- **Temporal** runs long workflows written as ordinary code, with timers and signals, in many languages. A Millrace
+  pipeline is a fixed graph.
+- **Hatchet** needs only Postgres, and has priorities and limits per key. Millrace needs Postgres, NATS and object
+  storage.
+- **Trigger.dev** pauses a task for a person's approval and streams its progress and output to web apps.
+- **Windmill** takes scripts in many languages, makes forms and apps for them, and starts them from many kinds of event.
+  It also offers them to AI agents over MCP.
+
+What Millrace keeps to: the program needs no SDK, it gets its files and parameters but none of the service's
+credentials, and a new tool is one file and one image. The table was checked on 25 December 2026 against each
+project's own README and documentation.
 
 ## Where things are
 

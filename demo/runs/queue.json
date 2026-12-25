@@ -1,9 +1,9 @@
 {
  "scenario": "queue",
- "recorded": "2026-12-23T13:15:50Z",
+ "recorded": "2026-12-25T03:36:25Z",
  "machine": "a GitHub Actions machine with 4 CPU cores (amd64)",
  "lease": 10000,
- "end": 20868,
+ "end": 19568,
  "workers": [
   {
    "name": "millrace-panorama-1",
@@ -32,574 +32,574 @@
  ],
  "marks": [
   {
-   "at": 4110,
+   "at": 4109,
    "what": "queue down"
   },
   {
-   "at": 14254,
+   "at": 14296,
    "what": "queue up"
   }
  ],
  "jobs": [
   {
-   "id": "0bfd8c4b",
+   "id": "413a0292",
    "group": 0,
    "created": 1000,
-   "published": 1002,
+   "published": 1003,
    "attempts": [
     {
-     "worker": 1,
-     "from": 1002,
-     "to": 1552,
+     "worker": 2,
+     "from": 1013,
+     "to": 1446,
      "outcome": "succeeded",
      "ms": {
-      "download": 3,
-      "run": 537,
-      "upload": 7
+      "download": 4,
+      "run": 417,
+      "upload": 6
      }
     }
    ],
-   "finished": 1552
+   "finished": 1446
   },
   {
-   "id": "06e25fde",
+   "id": "6430f850",
    "group": 1,
    "created": 1605,
    "published": 1608,
    "attempts": [
     {
      "worker": 0,
-     "from": 1609,
-     "to": 1968,
+     "from": 1611,
+     "to": 1874,
      "outcome": "succeeded",
      "ms": {
-      "download": 4,
-      "run": 348,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 1968
-  },
-  {
-   "id": "04cbe005",
-   "group": 2,
-   "created": 2211,
-   "published": 2213,
-   "attempts": [
-    {
-     "worker": 2,
-     "from": 2220,
-     "to": 2515,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 4,
-      "run": 284,
+      "download": 2,
+      "run": 251,
       "upload": 4
      }
     }
    ],
-   "finished": 2515
+   "finished": 1874
   },
   {
-   "id": "0f8d87dc",
-   "group": 3,
-   "created": 2816,
-   "published": 2818,
+   "id": "937df159",
+   "group": 2,
+   "created": 2210,
+   "published": 2212,
    "attempts": [
     {
      "worker": 1,
+     "from": 2215,
+     "to": 2425,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 2,
+      "run": 200,
+      "upload": 3
+     }
+    }
+   ],
+   "finished": 2425
+  },
+  {
+   "id": "c18d133f",
+   "group": 3,
+   "created": 2815,
+   "published": 2817,
+   "attempts": [
+    {
+     "worker": 2,
      "from": 2819,
-     "to": 3339,
+     "to": 3220,
      "outcome": "succeeded",
      "ms": {
       "download": 3,
-      "run": 509,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 3339
-  },
-  {
-   "id": "94c18def",
-   "group": 4,
-   "created": 3421,
-   "published": 3424,
-   "attempts": [
-    {
-     "worker": 0,
-     "from": 3425,
-     "to": 3921,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 3,
-      "run": 485,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 3921
-  },
-  {
-   "id": "203c806a",
-   "group": 5,
-   "created": 4027,
-   "published": 4029,
-   "attempts": [
-    {
-     "worker": 2,
-     "from": 4030,
-     "to": 4495,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 5,
-      "run": 452,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 4495
-  },
-  {
-   "id": "637f6463",
-   "group": 0,
-   "created": 4633,
-   "published": 14781,
-   "attempts": [
-    {
-     "worker": 1,
-     "from": 14781,
-     "to": 15479,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 4,
-      "run": 682,
-      "upload": 10
-     }
-    }
-   ],
-   "finished": 15479
-  },
-  {
-   "id": "ced810a1",
-   "group": 1,
-   "created": 5238,
-   "published": 14938,
-   "attempts": [
-    {
-     "worker": 2,
-     "from": 14940,
-     "to": 15300,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 6,
-      "run": 347,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 15300
-  },
-  {
-   "id": "cc9e4b3e",
-   "group": 2,
-   "created": 5845,
-   "published": 14939,
-   "attempts": [
-    {
-     "worker": 0,
-     "from": 14940,
-     "to": 15382,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 6,
-      "run": 427,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 15382
-  },
-  {
-   "id": "4b14e7a7",
-   "group": 3,
-   "created": 6450,
-   "published": 14939,
-   "attempts": [
-    {
-     "worker": 2,
-     "from": 15302,
-     "to": 16017,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 9,
-      "run": 694,
-      "upload": 8
-     }
-    }
-   ],
-   "finished": 16017
-  },
-  {
-   "id": "e38848d8",
-   "group": 4,
-   "created": 7055,
-   "published": 14939,
-   "attempts": [
-    {
-     "worker": 0,
-     "from": 15384,
-     "to": 15920,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 5,
-      "run": 522,
-      "upload": 6
-     }
-    }
-   ],
-   "finished": 15920
-  },
-  {
-   "id": "436d6a1c",
-   "group": 5,
-   "created": 7660,
-   "published": 14939,
-   "attempts": [
-    {
-     "worker": 1,
-     "from": 15480,
-     "to": 16144,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 4,
-      "run": 652,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 16144
-  },
-  {
-   "id": "a2876730",
-   "group": 0,
-   "created": 8264,
-   "published": 14939,
-   "attempts": [
-    {
-     "worker": 0,
-     "from": 15921,
-     "to": 16525,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 5,
-      "run": 587,
-      "upload": 9
-     }
-    }
-   ],
-   "finished": 16525
-  },
-  {
-   "id": "f8402d5e",
-   "group": 1,
-   "created": 8869,
-   "published": 14940,
-   "attempts": [
-    {
-     "worker": 2,
-     "from": 16019,
-     "to": 16551,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 7,
-      "run": 516,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 16551
-  },
-  {
-   "id": "30d3ed43",
-   "group": 2,
-   "created": 9474,
-   "published": 14940,
-   "attempts": [
-    {
-     "worker": 1,
-     "from": 16145,
-     "to": 16583,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 3,
-      "run": 426,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 16583
-  },
-  {
-   "id": "c565285a",
-   "group": 3,
-   "created": 10080,
-   "published": 14940,
-   "attempts": [
-    {
-     "worker": 0,
-     "from": 16527,
-     "to": 17303,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 6,
-      "run": 763,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 17303
-  },
-  {
-   "id": "3d30d06b",
-   "group": 4,
-   "created": 10685,
-   "published": 14940,
-   "attempts": [
-    {
-     "worker": 2,
-     "from": 16553,
-     "to": 17056,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 6,
-      "run": 489,
-      "upload": 6
-     }
-    }
-   ],
-   "finished": 17056
-  },
-  {
-   "id": "3232dd0f",
-   "group": 5,
-   "created": 11290,
-   "published": 14941,
-   "attempts": [
-    {
-     "worker": 1,
-     "from": 16585,
-     "to": 17256,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 5,
-      "run": 660,
-      "upload": 4
-     }
-    }
-   ],
-   "finished": 17256
-  },
-  {
-   "id": "7c2c58e0",
-   "group": 0,
-   "created": 11895,
-   "published": 14941,
-   "attempts": [
-    {
-     "worker": 2,
-     "from": 17058,
-     "to": 17751,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 6,
-      "run": 676,
-      "upload": 8
-     }
-    }
-   ],
-   "finished": 17751
-  },
-  {
-   "id": "6024d505",
-   "group": 1,
-   "created": 12500,
-   "published": 14941,
-   "attempts": [
-    {
-     "worker": 1,
-     "from": 17257,
-     "to": 17629,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 4,
-      "run": 359,
+      "run": 387,
       "upload": 7
      }
     }
    ],
-   "finished": 17629
+   "finished": 3220
   },
   {
-   "id": "63e90ce7",
-   "group": 2,
-   "created": 13104,
-   "published": 14942,
+   "id": "84d228d7",
+   "group": 4,
+   "created": 3420,
+   "published": 3423,
    "attempts": [
     {
      "worker": 0,
-     "from": 17304,
-     "to": 17750,
+     "from": 3424,
+     "to": 3778,
      "outcome": "succeeded",
      "ms": {
       "download": 3,
-      "run": 435,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 17750
-  },
-  {
-   "id": "c655aead",
-   "group": 3,
-   "created": 13710,
-   "published": 14942,
-   "attempts": [
-    {
-     "worker": 1,
-     "from": 17630,
-     "to": 18377,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 6,
-      "run": 732,
-      "upload": 6
-     }
-    }
-   ],
-   "finished": 18377
-  },
-  {
-   "id": "360e8ca6",
-   "group": 4,
-   "created": 14317,
-   "published": 14942,
-   "attempts": [
-    {
-     "worker": 0,
-     "from": 17752,
-     "to": 18454,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 7,
-      "run": 687,
-      "upload": 6
-     }
-    }
-   ],
-   "finished": 18454
-  },
-  {
-   "id": "33a61c87",
-   "group": 5,
-   "created": 14928,
-   "published": 14942,
-   "attempts": [
-    {
-     "worker": 2,
-     "from": 17753,
-     "to": 18259,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 4,
-      "run": 494,
+      "run": 343,
       "upload": 4
      }
     }
    ],
-   "finished": 18259
+   "finished": 3778
   },
   {
-   "id": "d8031f69",
+   "id": "9b8af48d",
+   "group": 5,
+   "created": 4026,
+   "published": 4030,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 4031,
+     "to": 4362,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 3,
+      "run": 319,
+      "upload": 3
+     }
+    }
+   ],
+   "finished": 4362
+  },
+  {
+   "id": "255cf33f",
    "group": 0,
-   "created": 15534,
-   "published": 15537,
+   "created": 4632,
+   "published": 14488,
    "attempts": [
     {
      "worker": 2,
-     "from": 18260,
-     "to": 18834,
+     "from": 14562,
+     "to": 14993,
      "outcome": "succeeded",
      "ms": {
-      "download": 5,
-      "run": 559,
+      "download": 3,
+      "run": 415,
       "upload": 8
      }
     }
    ],
-   "finished": 18834
+   "finished": 14993
   },
   {
-   "id": "b7a2e629",
+   "id": "09505d02",
    "group": 1,
-   "created": 16141,
-   "published": 16145,
-   "attempts": [
-    {
-     "worker": 1,
-     "from": 18378,
-     "to": 18895,
-     "outcome": "succeeded",
-     "ms": {
-      "download": 4,
-      "run": 505,
-      "upload": 5
-     }
-    }
-   ],
-   "finished": 18895
-  },
-  {
-   "id": "1e70e575",
-   "group": 2,
-   "created": 16749,
-   "published": 16752,
+   "created": 5238,
+   "published": 14488,
    "attempts": [
     {
      "worker": 0,
-     "from": 18456,
-     "to": 18908,
+     "from": 14946,
+     "to": 15307,
      "outcome": "succeeded",
      "ms": {
-      "download": 7,
-      "run": 438,
+      "download": 3,
+      "run": 350,
       "upload": 4
      }
     }
    ],
-   "finished": 18908
+   "finished": 15307
   },
   {
-   "id": "0e63ccdb",
-   "group": 3,
-   "created": 17356,
-   "published": 17359,
+   "id": "32439874",
+   "group": 2,
+   "created": 5844,
+   "published": 14488,
    "attempts": [
     {
-     "worker": 2,
-     "from": 18838,
-     "to": 19368,
+     "worker": 1,
+     "from": 14972,
+     "to": 15287,
      "outcome": "succeeded",
      "ms": {
-      "download": 6,
-      "run": 516,
+      "download": 3,
+      "run": 301,
       "upload": 5
      }
     }
    ],
-   "finished": 19368
+   "finished": 15287
+  },
+  {
+   "id": "c356f380",
+   "group": 3,
+   "created": 6449,
+   "published": 14488,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 14996,
+     "to": 15423,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 5,
+      "run": 412,
+      "upload": 6
+     }
+    }
+   ],
+   "finished": 15423
+  },
+  {
+   "id": "f83483f4",
+   "group": 4,
+   "created": 7054,
+   "published": 14488,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 15290,
+     "to": 15699,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 396,
+      "upload": 4
+     }
+    }
+   ],
+   "finished": 15699
+  },
+  {
+   "id": "1a0bea3b",
+   "group": 5,
+   "created": 7659,
+   "published": 14488,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 15309,
+     "to": 15754,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 432,
+      "upload": 4
+     }
+    }
+   ],
+   "finished": 15754
+  },
+  {
+   "id": "6b4ebb1a",
+   "group": 0,
+   "created": 8264,
+   "published": 14489,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 15428,
+     "to": 16004,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 7,
+      "run": 555,
+      "upload": 8
+     }
+    }
+   ],
+   "finished": 16004
+  },
+  {
+   "id": "e182b77d",
+   "group": 1,
+   "created": 8869,
+   "published": 14489,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 15701,
+     "to": 16040,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 3,
+      "run": 325,
+      "upload": 6
+     }
+    }
+   ],
+   "finished": 16040
+  },
+  {
+   "id": "93b8384d",
+   "group": 2,
+   "created": 9474,
+   "published": 14489,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 15756,
+     "to": 15977,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 207,
+      "upload": 4
+     }
+    }
+   ],
+   "finished": 15977
+  },
+  {
+   "id": "020f410f",
+   "group": 3,
+   "created": 10078,
+   "published": 14490,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 15979,
+     "to": 16535,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 542,
+      "upload": 5
+     }
+    }
+   ],
+   "finished": 16535
+  },
+  {
+   "id": "474564db",
+   "group": 4,
+   "created": 10683,
+   "published": 14490,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 16006,
+     "to": 16511,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 491,
+      "upload": 5
+     }
+    }
+   ],
+   "finished": 16511
+  },
+  {
+   "id": "a98e74fd",
+   "group": 5,
+   "created": 11288,
+   "published": 14490,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 16043,
+     "to": 16362,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 307,
+      "upload": 4
+     }
+    }
+   ],
+   "finished": 16362
+  },
+  {
+   "id": "a49f85a2",
+   "group": 0,
+   "created": 11894,
+   "published": 14490,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 16364,
+     "to": 16831,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 3,
+      "run": 452,
+      "upload": 7
+     }
+    }
+   ],
+   "finished": 16831
+  },
+  {
+   "id": "3fea413e",
+   "group": 1,
+   "created": 12499,
+   "published": 14490,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 16513,
+     "to": 16878,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 3,
+      "run": 353,
+      "upload": 5
+     }
+    }
+   ],
+   "finished": 16878
+  },
+  {
+   "id": "2309fcf5",
+   "group": 2,
+   "created": 13104,
+   "published": 14491,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 16537,
+     "to": 16849,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 3,
+      "run": 300,
+      "upload": 4
+     }
+    }
+   ],
+   "finished": 16849
+  },
+  {
+   "id": "2cd8e7c4",
+   "group": 3,
+   "created": 13708,
+   "published": 14491,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 16833,
+     "to": 17392,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 542,
+      "upload": 7
+     }
+    }
+   ],
+   "finished": 17392
+  },
+  {
+   "id": "7c94a981",
+   "group": 4,
+   "created": 14314,
+   "published": 14491,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 16852,
+     "to": 17362,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 3,
+      "run": 497,
+      "upload": 5
+     }
+    }
+   ],
+   "finished": 17362
+  },
+  {
+   "id": "d50ae7e0",
+   "group": 5,
+   "created": 14918,
+   "published": 14921,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 16880,
+     "to": 17193,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 300,
+      "upload": 3
+     }
+    }
+   ],
+   "finished": 17193
+  },
+  {
+   "id": "17c87d09",
+   "group": 0,
+   "created": 15528,
+   "published": 15532,
+   "attempts": [
+    {
+     "worker": 2,
+     "from": 17196,
+     "to": 17710,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 497,
+      "upload": 8
+     }
+    }
+   ],
+   "finished": 17710
+  },
+  {
+   "id": "6cf0e3fd",
+   "group": 1,
+   "created": 16134,
+   "published": 16138,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 17365,
+     "to": 17668,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 290,
+      "upload": 4
+     }
+    }
+   ],
+   "finished": 17668
+  },
+  {
+   "id": "39250f61",
+   "group": 2,
+   "created": 16740,
+   "published": 16744,
+   "attempts": [
+    {
+     "worker": 1,
+     "from": 17395,
+     "to": 17710,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 6,
+      "run": 301,
+      "upload": 3
+     }
+    }
+   ],
+   "finished": 17710
+  },
+  {
+   "id": "b91bdbbb",
+   "group": 3,
+   "created": 17348,
+   "published": 17351,
+   "attempts": [
+    {
+     "worker": 0,
+     "from": 17670,
+     "to": 18068,
+     "outcome": "succeeded",
+     "ms": {
+      "download": 4,
+      "run": 386,
+      "upload": 4
+     }
+    }
+   ],
+   "finished": 18068
   }
  ]
 }
