@@ -86,6 +86,11 @@ There is no image of `panorama`: its engine has no licence yet, so you build it 
 
 ## Console
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/console.dark.png">
+  <img src="docs/console.light.png" width="880" alt="The console showing a pipeline run: the steps left and right feed the step whole, all three succeeded in under half a second each, with their pictures below.">
+</picture>
+
 The API serves a page at `http://localhost:58080`; paste a key into it (`millrace-dev-key` after `make up`). It shows
 jobs as they run, with their log, progress and result files, the tools, pipelines and their runs as graphs, and, to a
 key with the scope admin, the keys and the audit log. It is three static files in the API binary and calls the same API
@@ -326,6 +331,7 @@ project's own README and documentation.
 | `deploy` | Compose, the Helm chart, a kind cluster, alerts and their tests |
 | `test` | end-to-end tests and a load test |
 | `demo` | the replay page, its recordings and the program that makes them |
+| `examples`, `docs` | pipelines to copy; the pictures of this page |
 
 ## License
 
