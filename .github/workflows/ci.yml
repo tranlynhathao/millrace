@@ -46,9 +46,11 @@ jobs:
       - uses: actions/setup-go@v7
         with: { go-version-file: go.mod }
       - run: make up
+        env: { WEBHOOK_ALLOW: 172.16.0.0/12 } # the receiver of the test runs on this machine
       - run: make monitoring
+        env: { WEBHOOK_ALLOW: 172.16.0.0/12 }
       - run: make e2e
-        env: { E2E_TRACES: "http://localhost:53001" }
+        env: { E2E_TRACES: "http://localhost:53001", E2E_WEBHOOKS: "1", WEBHOOK_ALLOW: 172.16.0.0/12 }
       - name: Service logs
         if: failure()
         run: docker compose -f deploy/compose/compose.yaml --profile monitoring logs --tail 200

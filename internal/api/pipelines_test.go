@@ -128,4 +128,28 @@ func TestAPipelineRunsStepByStepAndResumes(t *testing.T) {
 	s.want(http.StatusCreated, nil, small.Secret, "POST", "/v1/pipelines", report)
 	s.want(http.StatusTooManyRequests, nil, small.Secret, "POST", "/v1/runs",
 		`{"pipeline":"report","inputs":["`+s.upload(small)+`"]}`)
+
+	// Steps that a running pipeline has yet to start count already, and so does
+	// what a retry would make.
+	tight := s.project("delta", `{"jobs_per_day":5}`)
+	s.want(http.StatusCreated, nil, tight.Secret, "POST", "/v1/pipelines", report)
+	request := `{"pipeline":"report","inputs":["` + s.upload(tight) + `"]}`
+	var first runState
+	s.want(http.StatusAccepted, &first, tight.Secret, "POST", "/v1/runs", request)
+	s.want(http.StatusTooManyRequests, nil, tight.Secret, "POST", "/v1/runs", request)
+	s.want(http.StatusAccepted, nil, tight.Secret, "POST", "/v1/jobs", `{"tool":"copy","inputs":["`+s.upload(tight)+`"]}`)
+	s.want(http.StatusTooManyRequests, nil, tight.Secret, "POST", "/v1/jobs", `{"tool":"copy","inputs":["`+s.upload(tight)+`"]}`)
+	for _, step := range []string{"left", "right"} {
+		id := first.job(step)
+		if _, _, err := s.store.Fail(t.Context(), id, claim(id), true, "refused", "no"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Three jobs were made; a retry makes two more and two would follow: over five.
+	s.want(http.StatusTooManyRequests, nil, tight.Secret, "POST", "/v1/runs/"+first.ID.String()+"/retry", "")
+	var still runState
+	s.want(http.StatusOK, &still, tight.Secret, "GET", "/v1/runs/"+first.ID.String(), "")
+	if still.State != "failed" || still.job("left") != first.job("left") {
+		t.Errorf("a refused retry changed the run: %s: %s", still.State, still.states())
+	}
 }

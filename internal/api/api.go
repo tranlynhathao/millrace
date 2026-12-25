@@ -23,6 +23,7 @@ import (
 
 	"github.com/tranlynhathao/millrace/internal/access"
 	"github.com/tranlynhathao/millrace/internal/blob"
+	"github.com/tranlynhathao/millrace/internal/hooks"
 	"github.com/tranlynhathao/millrace/internal/jobs"
 	"github.com/tranlynhathao/millrace/internal/obs"
 	"github.com/tranlynhathao/millrace/internal/store"
@@ -59,6 +60,8 @@ type Server struct {
 	Burst         int
 	// OperatorKey manages projects; empty turns that off.
 	OperatorKey string
+	// Hooks says which addresses a webhook may have.
+	Hooks hooks.Guard
 	// MaxWaiting bounds the MCP calls of a project waiting at once; 0 is 32.
 	MaxWaiting int
 
@@ -98,6 +101,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/runs/{id}", s.authed(access.Read, s.getRun))
 	mux.Handle("POST /v1/runs", s.authed(access.Submit, s.createRun))
 	mux.Handle("POST /v1/runs/{id}/retry", s.authed(access.Submit, s.retryRun))
+	mux.Handle("GET /v1/webhooks", s.authed(access.Admin, s.listWebhooks))
+	mux.Handle("POST /v1/webhooks", s.authed(access.Admin, s.createWebhook))
+	mux.Handle("DELETE /v1/webhooks/{id}", s.authed(access.Admin, s.deleteWebhook))
+	mux.Handle("GET /v1/webhooks/{id}/deliveries", s.authed(access.Admin, s.listDeliveries))
 	mux.Handle("GET /v1/keys", s.authed(access.Admin, s.listKeys))
 	mux.Handle("POST /v1/keys", s.authed(access.Admin, s.createKey))
 	mux.Handle("DELETE /v1/keys/{id}", s.authed(access.Admin, s.revokeKey))

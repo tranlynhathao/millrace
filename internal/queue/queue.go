@@ -16,6 +16,7 @@ import (
 const (
 	JobsStream = "JOBS"
 	DeadStream = "JOBS_DEAD"
+	HookStream = "HOOKS"
 )
 
 // Config tunes delivery. AckWait is how long a worker may stay silent before
@@ -87,6 +88,19 @@ func (q *Queue) ensureStreams(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("dead stream: %w", err)
 	}
+	// Deliveries of webhooks: kept until sent or given up, well within MaxAge.
+	_, err = q.js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
+		Name:       HookStream,
+		Subjects:   []string{"hooks.>"},
+		Retention:  jetstream.WorkQueuePolicy,
+		Storage:    jetstream.FileStorage,
+		Replicas:   q.cfg.Replicas,
+		Duplicates: q.cfg.Dedupe,
+		MaxAge:     48 * time.Hour,
+	})
+	if err != nil {
+		return fmt.Errorf("hooks stream: %w", err)
+	}
 	return nil
 }
 
@@ -124,6 +138,17 @@ func (q *Queue) Consumer(ctx context.Context, tool string) (jetstream.Consumer, 
 		AckWait:       q.cfg.AckWait,
 		MaxDeliver:    -1,
 		MaxAckPending: 1000,
+	})
+}
+
+// HookConsumer returns the consumer the replicas of the API share to send
+// webhooks. The database counts attempts and says when to give up.
+func (q *Queue) HookConsumer(ctx context.Context) (jetstream.Consumer, error) {
+	return q.js.CreateOrUpdateConsumer(ctx, HookStream, jetstream.ConsumerConfig{
+		Durable:    "senders",
+		AckPolicy:  jetstream.AckExplicitPolicy,
+		AckWait:    time.Minute,
+		MaxDeliver: -1,
 	})
 }
 

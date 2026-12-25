@@ -281,8 +281,10 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) retryRun(w http.ResponseWriter, r *http.Request) {
 	who := principal(r)
-	err := s.Store.RetryRun(r.Context(), store.Actor(who.Key), who.Project.ID, runID(r))
+	err := s.Store.RetryRun(r.Context(), who, runID(r))
 	switch {
+	case errors.Is(err, store.ErrProjectLimit), errors.Is(err, store.ErrKeyLimit):
+		s.fail(w, &refusal{title: "daily limit reached", detail: err.Error()}, http.StatusTooManyRequests)
 	case errors.Is(err, store.ErrNotFound):
 		problem(w, http.StatusNotFound, "no such run", "")
 	case errors.Is(err, store.ErrNotFailed):

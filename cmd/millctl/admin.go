@@ -124,6 +124,48 @@ func key(ctx context.Context, c *client.Client, args []string) error {
 	return fmt.Errorf("no command key %q", args[0])
 }
 
+// webhook manages the project's webhooks, with an admin key.
+func webhook(ctx context.Context, c *client.Client, args []string) error {
+	switch {
+	case len(args) == 1 && args[0] == "list":
+		hooks, err := c.Webhooks(ctx)
+		if err != nil {
+			return err
+		}
+		w := table(os.Stdout)
+		for _, h := range hooks {
+			fmt.Fprintf(w, "%s\t%s\t%s\n", h.ID, h.URL, strings.Join(h.Events, ","))
+		}
+		return w.Flush()
+	case len(args) >= 2 && args[0] == "create":
+		flags := flag.NewFlagSet("webhook create", flag.ContinueOnError)
+		events := flags.String("events", "job.succeeded,job.failed,run.succeeded,run.failed", "what to be told about")
+		if err := flags.Parse(args[2:]); err != nil {
+			return err
+		}
+		_, secret, err := c.CreateWebhook(ctx, args[1], strings.Split(*events, ","))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintln(os.Stderr, "Requests are signed with this secret, which is not shown again.")
+		fmt.Println(secret)
+		return nil
+	case len(args) == 2 && args[0] == "delete":
+		return c.DeleteWebhook(ctx, args[1])
+	case len(args) == 2 && args[0] == "deliveries":
+		found, err := c.Deliveries(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		w := table(os.Stdout)
+		for _, d := range found {
+			fmt.Fprintf(w, "%s\t%s\t%s\t%d attempts\t%s\n", d.CreatedAt.Format(time.RFC3339), d.Event, d.State, d.Attempts, d.LastError)
+		}
+		return w.Flush()
+	}
+	return errors.New("use `millctl webhook list`, `create <url> [-events a,b]`, `deliveries <id>` or `delete <id>`")
+}
+
 func auditLog(ctx context.Context, c *client.Client, args []string) error {
 	flags := flag.NewFlagSet("audit", flag.ContinueOnError)
 	n := flags.Int("n", 50, "how many lines, at most 200")

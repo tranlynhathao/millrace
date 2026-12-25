@@ -202,7 +202,7 @@ func (s *Store) CreateJob(ctx context.Context, who access.Principal, idemKey str
 		job, err = s.getJob(ctx, tx, project, id)
 		return job, false, err
 	}
-	if err := withinDay(ctx, tx, who, 0); err != nil {
+	if err := withinDay(ctx, tx, who); err != nil {
 		return job, false, err
 	}
 
@@ -225,11 +225,11 @@ func (s *Store) CreateJob(ctx context.Context, who access.Principal, idemKey str
 	return job, true, tx.Commit(ctx)
 }
 
-// withinDay refuses the jobs just inserted when they are too many, counting
-// for a run at least all its steps. It reads
-// the limits again under a lock on the project's row, so that requests which
-// arrive together are counted one after the other.
-func withinDay(ctx context.Context, tx pgx.Tx, who access.Principal, steps int) error {
+// withinDay refuses what was just inserted when it makes too many jobs. The
+// steps that running pipelines have yet to start count already. It reads the
+// limits again under a lock on the project's row, so that requests which arrive
+// together are counted one after the other.
+func withinDay(ctx context.Context, tx pgx.Tx, who access.Principal) error {
 	var most int
 	if err := tx.QueryRow(ctx, "SELECT jobs_per_day FROM projects WHERE id = $1", who.Project.ID).Scan(&most); err != nil {
 		return err
@@ -241,18 +241,15 @@ func withinDay(ctx context.Context, tx pgx.Tx, who access.Principal, steps int) 
 		return err
 	}
 	var ofProject, ofKey int
-	if err := tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE owner = $2) FROM jobs
-		WHERE project_id = $1 AND created_at > now() - interval '24 hours'`, who.Project.ID, who.Key.ID).
+	if err := tx.QueryRow(ctx, `WITH counted AS (
+			SELECT owner FROM jobs WHERE project_id = $1 AND created_at > now() - interval '24 hours'
+			UNION ALL
+			SELECT r.owner FROM runs r, generate_series(1, jsonb_array_length(r.manifest -> 'steps')
+				- (SELECT count(*) FROM jobs j WHERE j.run_id = r.id AND NOT j.superseded))
+			WHERE r.project_id = $1 AND r.state = 'running')
+		SELECT count(*), count(*) FILTER (WHERE owner = $2) FROM counted`, who.Project.ID, who.Key.ID).
 		Scan(&ofProject, &ofKey); err != nil {
 		return err
-	}
-	if steps > 0 {
-		var created int
-		if err := tx.QueryRow(ctx, "SELECT count(*) FROM jobs WHERE run_id IN (SELECT id FROM runs WHERE project_id = $1 AND created_at = now())",
-			who.Project.ID).Scan(&created); err != nil {
-			return err
-		}
-		ofProject, ofKey = ofProject+steps-created, ofKey+steps-created
 	}
 	switch {
 	case most > 0 && ofProject > most:
@@ -402,17 +399,19 @@ func (s *Store) Succeed(ctx context.Context, id uuid.UUID, epoch int64, done Don
 		return false, err
 	}
 	_, ok, err := s.end(ctx, `UPDATE jobs SET state = 'succeeded', result = $3, outputs = $4, cache_key = $5,
-		cached_from = $6, finished_at = now(), lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'
-		RETURNING state::text, run_id`, id, epoch, done.Result, files, done.CacheKey, done.CachedFrom)
+		cached_from = $6, finished_at = now(), lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, done.Result, files, done.CacheKey, done.CachedFrom)
 	return ok, err
 }
 
-// end runs an update that may finish a job, and moves its run on.
+// end runs an update that may finish a job, then moves its run on or tells the
+// project's webhooks, in the same transaction.
 func (s *Store) end(ctx context.Context, sql string, args ...any) (state jobs.State, ok bool, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		var to string
+		var to, toolName, kind, message string
+		var id, project uuid.UUID
 		var run *uuid.UUID
-		err := tx.QueryRow(ctx, sql, args...).Scan(&to, &run)
+		err := tx.QueryRow(ctx, sql+" RETURNING state::text, run_id, id, project_id, tool, coalesce(error_kind, ''), coalesce(error, '')",
+			args...).Scan(&to, &run, &id, &project, &toolName, &kind, &message)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -420,10 +419,17 @@ func (s *Store) end(ctx context.Context, sql string, args ...any) (state jobs.St
 			return err
 		}
 		state, ok = jobs.State(to), true
-		if run == nil || !state.Terminal() {
+		if !state.Terminal() {
 			return nil
 		}
-		return advance(ctx, tx, *run)
+		if run != nil {
+			return advance(ctx, tx, *run)
+		}
+		event, data := "job.succeeded", map[string]any{"job": id, "tool": toolName, "state": state}
+		if state != jobs.Succeeded {
+			event, data["error_kind"], data["error"] = "job.failed", kind, message
+		}
+		return emit(ctx, tx, project, event, data)
 	})
 	if err != nil {
 		return "", false, err
@@ -443,8 +449,7 @@ func (s *Store) Fail(ctx context.Context, id uuid.UUID, epoch int64, permanent b
 			             ELSE 'queued'::job_state END,
 			error_kind = $4, error = $5, lease_until = NULL, worker = NULL,
 			finished_at = CASE WHEN $3 OR attempts >= max_attempts THEN now() END
-		WHERE id = $1 AND epoch = $2 AND state = 'running'
-		RETURNING state::text, run_id`, id, epoch, permanent, kind, message)
+		WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, permanent, kind, message)
 }
 
 // Release gives a job back to the queue without counting the attempt, for a
@@ -458,8 +463,7 @@ func (s *Store) Release(ctx context.Context, id uuid.UUID, epoch int64) (bool, e
 // attempt killed its worker before it could report.
 func (s *Store) Bury(ctx context.Context, id uuid.UUID, epoch int64, message string) (bool, error) {
 	_, ok, err := s.end(ctx, `UPDATE jobs SET state = 'dead', error_kind = 'too_many_attempts', error = $3,
-		finished_at = now(), lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'
-		RETURNING state::text, run_id`, id, epoch, message)
+		finished_at = now(), lease_until = NULL WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, message)
 	return ok, err
 }
 
@@ -471,6 +475,7 @@ func (s *Store) finish(ctx context.Context, sql string, args ...any) (bool, erro
 // OutboxMessage is one row waiting to be published.
 type OutboxMessage struct {
 	ID      int64
+	MsgID   string // the same for every publication of the same message
 	JobID   uuid.UUID
 	Subject string
 	Payload []byte
@@ -488,7 +493,8 @@ func (s *Store) PublishOutbox(ctx context.Context, limit int, publish func(Outbo
 		return 0, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck
-	rows, err := tx.Query(ctx, `SELECT id, job_id, subject, payload, headers FROM outbox
+	rows, err := tx.Query(ctx, `SELECT id, coalesce(msg_id, job_id::text), coalesce(job_id, '00000000-0000-0000-0000-000000000000'),
+		subject, payload, headers FROM outbox
 		WHERE published_at IS NULL ORDER BY id LIMIT $1 FOR UPDATE SKIP LOCKED`, limit)
 	if err != nil {
 		return 0, err
@@ -497,7 +503,7 @@ func (s *Store) PublishOutbox(ctx context.Context, limit int, publish func(Outbo
 	for rows.Next() {
 		var m OutboxMessage
 		var headers []byte
-		if err := rows.Scan(&m.ID, &m.JobID, &m.Subject, &m.Payload, &headers); err != nil {
+		if err := rows.Scan(&m.ID, &m.MsgID, &m.JobID, &m.Subject, &m.Payload, &headers); err != nil {
 			rows.Close()
 			return 0, err
 		}

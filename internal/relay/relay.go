@@ -51,7 +51,7 @@ func (r *Relay) Run(ctx context.Context) {
 			pubCtx, span := obs.Tracer.Start(obs.Extract(pubCtx, headers), "publish",
 				trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(attribute.String("job.id", m.JobID.String())))
 			obs.Inject(pubCtx, headers)
-			err := r.Queue.Publish(pubCtx, m.Subject, m.JobID.String(), m.Payload, headers)
+			err := r.Queue.Publish(pubCtx, m.Subject, m.MsgID, m.Payload, headers)
 			obs.End(span, err)
 			return err
 		})

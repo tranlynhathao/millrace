@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/tranlynhathao/millrace/internal/api"
 	"github.com/tranlynhathao/millrace/internal/blob"
 	"github.com/tranlynhathao/millrace/internal/config"
+	"github.com/tranlynhathao/millrace/internal/hooks"
 	"github.com/tranlynhathao/millrace/internal/obs"
 	"github.com/tranlynhathao/millrace/internal/queue"
 	"github.com/tranlynhathao/millrace/internal/relay"
@@ -46,9 +48,15 @@ func run(log *slog.Logger) error {
 		RatePerSecond: r.Float("RATE_PER_SECOND", 20),
 		Burst:         r.Int("RATE_BURST", 40),
 	}
+	allowed := r.String("WEBHOOK_ALLOW", "")
 	if err := r.Err(); err != nil {
 		return err
 	}
+	guard, err := hooks.ParseAllow(allowed)
+	if err != nil {
+		return fmt.Errorf("WEBHOOK_ALLOW: %w", err)
+	}
+	srv.Hooks = guard
 	if operatorKey != "" && len(operatorKey) < 16 {
 		return errors.New("OPERATOR_KEY needs at least 16 characters")
 	}
@@ -97,6 +105,8 @@ func run(log *slog.Logger) error {
 			Poll: time.Second, Batch: 100, Retain: 24 * time.Hour}
 		go rl.Run(ctx)
 	}
+	sender := &hooks.Sender{Store: st, Client: guard.Client(10 * time.Second), Log: log.With("component", "webhooks")}
+	go sender.Run(ctx, q)
 
 	httpSrv := &http.Server{
 		Addr:              addr,

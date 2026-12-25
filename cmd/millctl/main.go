@@ -33,6 +33,7 @@ const usage = `usage: millctl tools
        millctl mcp [-root folder] serve the tools to an AI agent on standard input and output
        millctl project list | create <name> | limits <name> [-rate n] [-running n] [-daily n]
        millctl key list | create <name> [-scopes submit,read,admin] [-expires 720h] | revoke <id>
+       millctl webhook list | create <url> | deliveries <id> | delete <id>
        millctl audit [-n 50]      the project's audit log
 
 MILLRACE_SERVER is the server's address, http://localhost:58080 when unset. MILLRACE_KEY is your API key.
@@ -75,6 +76,8 @@ func run(ctx context.Context, args []string) error {
 		return project(ctx, c, args[1:])
 	case "key":
 		return key(ctx, c, args[1:])
+	case "webhook":
+		return webhook(ctx, c, args[1:])
 	case "audit":
 		return auditLog(ctx, c, args[1:])
 	}

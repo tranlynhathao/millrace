@@ -146,7 +146,7 @@ func (s *Store) CreateRun(ctx context.Context, who access.Principal, idemKey str
 				return err
 			}
 			// A run counts all its steps against the day's jobs when it starts.
-			if err := withinDay(ctx, tx, who, len(n.Pipeline.Steps)); err != nil {
+			if err := withinDay(ctx, tx, who); err != nil {
 				return err
 			}
 			if err := audit(ctx, tx, who.Project.ID, Actor(who.Key), "run.submit", id.String(),
@@ -189,11 +189,15 @@ func (s *Store) Runs(ctx context.Context, project uuid.UUID, limit int) ([]Run, 
 var ErrNotFailed = errors.New("only a failed run can be retried")
 
 // RetryRun starts the failed steps of a run again. Steps that succeeded are
-// not run again, and what waits for the failed ones follows.
-func (s *Store) RetryRun(ctx context.Context, actor string, project, id uuid.UUID) error {
+// not run again, and what waits for the failed ones follows. The jobs it makes
+// count against the day's limits like any other.
+func (s *Store) RetryRun(ctx context.Context, who access.Principal, id uuid.UUID) error {
+	project, actor := who.Project.ID, Actor(who.Key)
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var state string
-		err := tx.QueryRow(ctx, "SELECT state FROM runs WHERE id = $1 AND project_id = $2 FOR UPDATE", id, project).Scan(&state)
+		var owner access.Key // the run's, whose jobs these are
+		err := tx.QueryRow(ctx, `SELECT r.state, k.id, k.jobs_per_day FROM runs r JOIN api_keys k ON k.id = r.owner
+			WHERE r.id = $1 AND r.project_id = $2 FOR UPDATE OF r`, id, project).Scan(&state, &owner.ID, &owner.Limits.JobsPerDay)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -212,7 +216,10 @@ func (s *Store) RetryRun(ctx context.Context, actor string, project, id uuid.UUI
 		if err := audit(ctx, tx, project, actor, "run.retry", id.String(), nil); err != nil {
 			return err
 		}
-		return advance(ctx, tx, id)
+		if err := advance(ctx, tx, id); err != nil {
+			return err
+		}
+		return withinDay(ctx, tx, access.Principal{Project: who.Project, Key: owner})
 	})
 }
 
@@ -221,15 +228,15 @@ func (s *Store) RetryRun(ctx context.Context, actor string, project, id uuid.UUI
 // process that dies cannot leave a finished step without its followers.
 func advance(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	var project, owner uuid.UUID
-	var state, projectName string
+	var state, projectName, pipelineName string
 	var manifest, params, headers []byte
 	var inputs []string
 	var maxAttempts int
 	// The lock makes steps that end together take their turn: the second sees
 	// what the first did.
-	err := tx.QueryRow(ctx, `SELECT project_id, owner, state, manifest, params, inputs, headers, max_attempts
+	err := tx.QueryRow(ctx, `SELECT project_id, owner, state, manifest, params, inputs, headers, max_attempts, pipeline
 		FROM runs WHERE id = $1 FOR UPDATE`, id).
-		Scan(&project, &owner, &state, &manifest, &params, &inputs, &headers, &maxAttempts)
+		Scan(&project, &owner, &state, &manifest, &params, &inputs, &headers, &maxAttempts, &pipelineName)
 	if err != nil || state != "running" {
 		return err
 	}
@@ -339,8 +346,10 @@ func advance(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	if end == "" {
 		return nil
 	}
-	_, err = tx.Exec(ctx, "UPDATE runs SET state = $2, finished_at = now() WHERE id = $1", id, end)
-	return err
+	if _, err = tx.Exec(ctx, "UPDATE runs SET state = $2, finished_at = now() WHERE id = $1", id, end); err != nil {
+		return err
+	}
+	return emit(ctx, tx, project, "run."+end, map[string]any{"run": id, "pipeline": pipelineName, "state": end})
 }
 
 // toolFor returns the newest revision of a tool the project may use.

@@ -76,6 +76,21 @@ millctl pipeline retry <run>   # after a failure: only the steps that failed, an
   the run shows it as a cache hit. `cache: false` on a step, or in a tool's manifest, turns that off. A job submitted on
   its own uses the cache only when it asks to with `"cache": true`.
 
+## Webhooks
+
+```sh
+millctl webhook create https://example.com/hooks -events job.failed,run.succeeded   # prints the signing secret once
+```
+
+A delivery is written in the transaction that ends the job or run and leaves through the same outbox as jobs. Each
+request carries `Millrace-Signature: t=<unix>,v1=<HMAC-SHA256 of "t.body">` and `Millrace-Delivery`, the same id on
+every retry. `client.VerifyWebhook` in Go checks the signature and refuses an old time; act on each delivery id once.
+Anything but a 2xx is tried again after 10 s, 30 s, 2 min, 10 min, 30 min, 1 h and 3 h, then given up.
+
+The server connects only to public addresses: it checks the address it is about to dial, after the name is resolved,
+and does not follow redirects. `WEBHOOK_ALLOW` opens ranges of your own network. The signing secrets are stored as
+they are, since signing needs them.
+
 ## Projects and keys
 
 Every API key belongs to a project, and a project sees only its own jobs, files, keys and audit log. A key has the
