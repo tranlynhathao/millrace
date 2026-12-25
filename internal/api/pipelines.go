@@ -201,7 +201,7 @@ func (s *Server) createRun(w http.ResponseWriter, r *http.Request) {
 
 type stepView struct {
 	ID         string     `json:"id"`
-	Tool       string     `json:"tool"`
+	Tool       string     `json:"tool,omitempty"`
 	Needs      []string   `json:"needs,omitempty"`
 	State      string     `json:"state"` // waiting until there is a job
 	Job        *uuid.UUID `json:"job,omitempty"`
@@ -211,6 +211,8 @@ type stepView struct {
 	Error      string     `json:"error,omitempty"`
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// Approval is set for a step a person decides, once it has been reached.
+	Approval *store.Approval `json:"approval,omitempty"`
 }
 
 type runView struct {
@@ -230,12 +232,25 @@ func (s *Server) viewRun(ctx context.Context, who access.Principal, id uuid.UUID
 	for _, j := range steps {
 		byStep[j.Step] = j
 	}
+	decisions, err := s.Store.RunApprovals(ctx, who.Project.ID, id)
+	if err != nil {
+		return runView{}, err
+	}
 	v := runView{Run: run}
 	for _, step := range run.Manifest.Steps {
 		sv := stepView{ID: step.ID, Tool: step.Tool, Needs: step.Needs(), State: "waiting"}
 		if j, ok := byStep[step.ID]; ok {
 			sv.State, sv.Job, sv.Attempts, sv.CachedFrom = string(j.State), &j.ID, j.Attempts, j.CachedFrom
 			sv.ErrorKind, sv.Error, sv.StartedAt, sv.FinishedAt = j.ErrorKind, j.Error, j.StartedAt, j.FinishedAt
+		}
+		if step.Approve != nil {
+			if i := slices.IndexFunc(decisions, func(a store.Approval) bool { return a.Step == step.ID }); i >= 0 {
+				a := decisions[i]
+				// As a job would say it, so that every client reads it alike.
+				sv.Approval, sv.State = &a, map[string]string{"waiting": "waiting", "approved": "succeeded",
+					"rejected": "failed", "expired": "failed"}[a.State]
+				sv.StartedAt, sv.FinishedAt = &a.CreatedAt, a.DecidedAt
+			}
 		}
 		v.Steps = append(v.Steps, sv)
 	}
@@ -304,5 +319,67 @@ func (s *Server) retryRun(w http.ResponseWriter, r *http.Request) {
 		s.unavailable(w, err)
 	default:
 		s.writeRun(w, r, who, runID(r), http.StatusAccepted)
+	}
+}
+
+func (s *Server) listApprovals(w http.ResponseWriter, r *http.Request) {
+	waiting, err := s.Store.WaitingApprovals(r.Context(), principal(r).Project.ID)
+	if err != nil {
+		s.unavailable(w, err)
+		return
+	}
+	if waiting == nil {
+		waiting = []store.Approval{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"approvals": waiting})
+}
+
+// decide records a person's yes or no to a step of a run.
+func (s *Server) decide(approve bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Comment string `json:"comment"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			problem(w, http.StatusBadRequest, "the body is not JSON", err.Error())
+			return
+		}
+		if len(body.Comment) > 1000 {
+			problem(w, http.StatusBadRequest, "a comment is at most 1000 bytes", "")
+			return
+		}
+		id, err := uuid.Parse(r.PathValue("id"))
+		if err != nil {
+			problem(w, http.StatusNotFound, "no such run", "")
+			return
+		}
+		who := principal(r)
+		err = s.Store.Decide(r.Context(), who, id, r.PathValue("step"), approve, body.Comment)
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			problem(w, http.StatusNotFound, "no step of such a run waits for approval", "")
+		case errors.Is(err, store.ErrDecided):
+			problem(w, http.StatusConflict, err.Error(), "")
+		case err != nil:
+			s.unavailable(w, err)
+		default:
+			s.writeRun(w, r, who, id, http.StatusOK)
+		}
+	}
+}
+
+// RunApprovals fails the approval steps that nobody decided in time.
+func (s *Server) RunApprovals(ctx context.Context, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if _, err := s.Store.ExpireApprovals(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Warn("expire approvals", "err", err)
+		}
 	}
 }

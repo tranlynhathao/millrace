@@ -127,6 +127,18 @@ func (s *Server) mcpServer(ctx context.Context, who access.Principal) (*mcp.Serv
 		server.AddTool(jobTool, s.mcpJob(who))
 		server.AddTool(jobsTool, s.mcpJobs(who))
 	}
+	pipelines, err := s.Store.Pipelines(ctx, who.Project.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	if len(pipelines) > 0 {
+		if who.Can(access.Submit) {
+			server.AddTool(pipelineRunTool, s.mcpPipelineRun(who))
+		}
+		if who.Can(access.Read) {
+			server.AddTool(pipelineStatusTool, s.mcpPipelineStatus(who))
+		}
+	}
 	return server, nil
 }
 

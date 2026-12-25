@@ -33,6 +33,7 @@ const usage = `usage: millctl tools
        millctl logs <job>         what a job's program wrote
        millctl pipeline apply <file> | list | run <name> file ... | status <run> | retry <run>
        millctl schedule create <name> -cron "0 6 * * *" -tool <t> file ... | list | show | pause | resume | delete
+       millctl approvals | approve <run> <step> [comment] | reject <run> <step> [comment]
        millctl tool new <name> [-lang python|go|shell] | test <folder> [file ...]
        millctl mcp [-root folder] serve the tools to an AI agent on standard input and output
        millctl project list | create <name> | limits <name> [-rate n] [-running n] [-daily n]
@@ -83,6 +84,8 @@ func run(ctx context.Context, args []string) error {
 		return pipelines(ctx, c, args[1:])
 	case "schedule":
 		return schedules(ctx, c, args[1:])
+	case "approvals", "approve", "reject":
+		return approvals(ctx, c, args)
 	case "mcp":
 		return serveMCP(ctx, c, args[1:])
 	case "project":

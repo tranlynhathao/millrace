@@ -216,6 +216,10 @@ func (s *Store) RetryRun(ctx context.Context, who access.Principal, id uuid.UUID
 		if _, err := tx.Exec(ctx, "UPDATE jobs SET superseded = true WHERE run_id = $1 AND state IN ('failed', 'dead')", id); err != nil {
 			return err
 		}
+		// A step that was refused, or left too long, is asked about again.
+		if _, err := tx.Exec(ctx, "DELETE FROM approvals WHERE run_id = $1 AND state IN ('rejected', 'expired')", id); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "UPDATE runs SET state = 'running', finished_at = NULL WHERE id = $1", id); err != nil {
 			return err
 		}
@@ -283,8 +287,41 @@ func advance(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 		return err
 	}
 
+	rows, err = tx.Query(ctx, "SELECT step, state FROM approvals WHERE run_id = $1", id)
+	if err != nil {
+		return err
+	}
+	if _, err := pgx.ForEachRow(rows, []any{&step, &was}, func() error {
+		started[step] = true
+		switch was {
+		case "approved":
+			done[step] = true
+		case "waiting":
+			active++
+		default:
+			failed++
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
 	for _, s := range p.Ready(done) {
 		if started[s.ID] {
+			continue
+		}
+		if a := s.Approve; a != nil {
+			var deadline time.Time
+			if err := tx.QueryRow(ctx, `INSERT INTO approvals (run_id, step, message, deadline)
+				VALUES ($1, $2, $3, now() + $4 * interval '1 millisecond') RETURNING deadline`,
+				id, s.ID, a.Message, a.Wait().Milliseconds()).Scan(&deadline); err != nil {
+				return err
+			}
+			active++
+			if err := emit(ctx, tx, project, "approval.waiting", map[string]any{"run": id, "pipeline": pipelineName,
+				"step": s.ID, "message": a.Message, "deadline": deadline}); err != nil {
+				return err
+			}
 			continue
 		}
 		files, broken := p.Files(s, inputs, func(step, file string) (string, bool) {

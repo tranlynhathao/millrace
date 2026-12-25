@@ -35,6 +35,7 @@ type Step struct {
 	Error      string     `json:"error"`
 	StartedAt  *time.Time `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
+	Approval   *Approval  `json:"approval"` // of a step a person decides
 }
 
 // Run is a pipeline being run.
@@ -94,8 +95,16 @@ func (c *Client) RetryRun(ctx context.Context, id string) (Run, error) {
 
 // WaitRun polls until the run ends.
 func (c *Client) WaitRun(ctx context.Context, id string, every time.Duration) (Run, error) {
+	return c.FollowRun(ctx, id, every, func(Run) {})
+}
+
+// FollowRun is WaitRun, showing what it reads each time.
+func (c *Client) FollowRun(ctx context.Context, id string, every time.Duration, seen func(Run)) (Run, error) {
 	for {
 		run, err := c.GetRun(ctx, id)
+		if err == nil {
+			seen(run)
+		}
 		var apiErr *Error
 		switch {
 		case err == nil && run.State != "running":
@@ -109,4 +118,37 @@ func (c *Client) WaitRun(ctx context.Context, id string, every time.Duration) (R
 		case <-time.After(every):
 		}
 	}
+}
+
+// Approval is a step of a run that a person decides.
+type Approval struct {
+	Run       string     `json:"run"`
+	Pipeline  string     `json:"pipeline"`
+	Step      string     `json:"step"`
+	Message   string     `json:"message"`
+	State     string     `json:"state"` // waiting, approved, rejected or expired
+	Deadline  time.Time  `json:"deadline"`
+	DecidedBy string     `json:"decided_by,omitempty"`
+	DecidedAt *time.Time `json:"decided_at,omitempty"`
+	Comment   string     `json:"comment,omitempty"`
+}
+
+// Approvals lists the project's steps that wait for a person, the oldest first.
+func (c *Client) Approvals(ctx context.Context) ([]Approval, error) {
+	var out struct {
+		Approvals []Approval `json:"approvals"`
+	}
+	return out.Approvals, c.call(ctx, http.MethodGet, "/v1/approvals", nil, nil, &out)
+}
+
+// Decide approves or rejects a step that waits. It takes a key with the scope
+// approve.
+func (c *Client) Decide(ctx context.Context, run, step string, approve bool, comment string) (Run, error) {
+	verb := "reject"
+	if approve {
+		verb = "approve"
+	}
+	var out Run
+	return out, c.call(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(run)+"/steps/"+url.PathEscape(step)+"/"+verb,
+		nil, map[string]string{"comment": comment}, &out)
 }

@@ -12,7 +12,7 @@ import (
 
 // Events a webhook can ask for. The job events are of jobs submitted on their
 // own; the steps of a pipeline report through their run.
-var Events = []string{"job.succeeded", "job.failed", "run.succeeded", "run.failed"}
+var Events = []string{"job.succeeded", "job.failed", "run.succeeded", "run.failed", "approval.waiting"}
 
 // HookSubject is where deliveries wait in the queue.
 const HookSubject = "hooks.deliver"

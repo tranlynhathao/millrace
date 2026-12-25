@@ -42,7 +42,10 @@ type Pipeline struct {
 // Step is one run of a tool.
 type Step struct {
 	ID   string `json:"id"`
-	Tool string `json:"tool"`
+	Tool string `json:"tool,omitempty"`
+	// Approve makes the step, instead of a tool, a wait for a person's yes. It
+	// takes no files and makes none; `after` says what it follows.
+	Approve *Approval `json:"approve,omitempty"`
 	// Inputs are $inputs (every file of the run), $inputs.N (one of them) or
 	// step/file (what an earlier step made).
 	Inputs []string       `json:"inputs,omitempty"`
@@ -56,6 +59,25 @@ type Step struct {
 	Timeout tool.Duration `json:"timeout,omitempty"`
 	// Cache false makes the step run even when the same work was done before.
 	Cache *bool `json:"cache,omitempty"`
+}
+
+// Approval is a step a person decides.
+type Approval struct {
+	// Message is what the person is asked.
+	Message string `json:"message"`
+	// Timeout is how long the step waits before it fails; 0 is a day.
+	Timeout tool.Duration `json:"timeout,omitempty"`
+}
+
+// maxWait is the longest a step may wait for a person.
+const maxWait = 30 * 24 * time.Hour
+
+// Wait is how long the step waits.
+func (a Approval) Wait() time.Duration {
+	if a.Timeout == 0 {
+		return 24 * time.Hour
+	}
+	return time.Duration(a.Timeout)
 }
 
 // Cached reports whether an earlier result may stand in for the step.
@@ -96,9 +118,30 @@ func (p *Pipeline) check() error {
 			return fmt.Errorf("step %s: attempts are 0 to 20 and a timeout is not negative", s.ID)
 		}
 	}
+	approvals := map[string]bool{}
 	for _, s := range p.Steps {
+		if s.Approve != nil {
+			approvals[s.ID] = true
+		}
+	}
+	for _, s := range p.Steps {
+		switch a := s.Approve; {
+		case (a == nil) == (s.Tool == ""):
+			return fmt.Errorf("step %s needs either a tool or approve", s.ID)
+		case a == nil:
+		case strings.TrimSpace(a.Message) == "" || len(a.Message) > 500:
+			return fmt.Errorf("step %s: approve needs a message of at most 500 bytes", s.ID)
+		case a.Timeout < 0 || time.Duration(a.Timeout) > maxWait:
+			return fmt.Errorf("step %s: approve.timeout is at most 720h", s.ID)
+		case len(s.Inputs) > 0 || len(s.Params) > 0 || s.Attempts != 0 || s.Timeout != 0 || s.Cache != nil:
+			return fmt.Errorf("step %s: a step that waits for approval takes only after", s.ID)
+		}
 		for _, ref := range s.Inputs {
-			if _, _, err := p.ref(ref, ids); err != nil {
+			step, _, err := p.ref(ref, ids)
+			if err == nil && approvals[step] {
+				err = fmt.Errorf("%q: %s makes no files; name it under after", ref, step)
+			}
+			if err != nil {
 				return fmt.Errorf("step %s: %w", s.ID, err)
 			}
 		}
@@ -114,7 +157,7 @@ func (p *Pipeline) check() error {
 		}
 	}
 	for _, ref := range p.Outputs {
-		if step, _, err := p.ref(ref, ids); err != nil || step == "" {
+		if step, _, err := p.ref(ref, ids); err != nil || step == "" || approvals[step] {
 			return fmt.Errorf("outputs: %q is not a step's file, written step/file", ref)
 		}
 	}
@@ -245,6 +288,9 @@ func (s Step) Values(params json.RawMessage) (json.RawMessage, error) {
 func (p *Pipeline) Check(tools map[string]*tool.Tool, params json.RawMessage, inputs int) error {
 	files := make([]string, inputs)
 	for _, s := range p.Steps {
+		if s.Approve != nil {
+			continue
+		}
 		t := tools[s.Tool]
 		if t == nil {
 			return fmt.Errorf("step %s: there is no tool %q", s.ID, s.Tool)

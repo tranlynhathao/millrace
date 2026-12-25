@@ -181,8 +181,9 @@ function jobDetail(token, id, into) {
     if (lines === 0) keep(log, "empty:" + job.state, () => (done ? "The job wrote nothing." : "Nothing yet."));
     if (following) log.scrollTop = log.scrollHeight;
 
-    keep(head, JSON.stringify([job.state, job.attempts]), () => [
+    keep(head, JSON.stringify([job.state, job.attempts, job.waiting_for]), () => [
       h("div", { class: "bar" }, h("h1", {}, job.tool), badge(job.state)),
+      job.waiting_for && h("p", { class: "muted" }, `Waiting for ${job.waiting_for}.`),
       job.error && h("p", { class: "error" }, h("b", {}, job.error_kind), " ", job.error),
     ]);
 
@@ -293,8 +294,8 @@ async function pipelinesView(token) {
   view.replaceChildren(h("h1", {}, "Pipelines"), empty("Loading"));
   const { pipelines } = await api("/v1/pipelines");
   if (token !== latest) return;
-  const runs = h("div", {});
-  view.replaceChildren(h("h1", {}, "Pipelines"),
+  const runs = h("div", {}), asked = h("div", {});
+  view.replaceChildren(h("h1", {}, "Pipelines"), asked,
     ...(pipelines.length
       ? pipelines.map((p) => h("article", { class: "panel" },
           h("div", { class: "bar" }, h("h2", {}, p.name), h("small", {}, `revision ${p.revision}`)),
@@ -305,7 +306,14 @@ async function pipelinesView(token) {
     can("read") ? h("section", {}, h("h2", {}, "Runs"), runs) : "");
   if (!can("read")) return;
   every(2000, token, async () => {
-    const got = await api("/v1/runs?limit=30");
+    const [got, { approvals }] = await Promise.all([api("/v1/runs?limit=30"), api("/v1/approvals")]);
+    if (token !== latest) return false;
+    keep(asked, JSON.stringify(approvals.map((a) => [a.run, a.step])), () => approvals.length > 0 && h("section", {},
+      h("h2", {}, "Waiting for approval"),
+      h("ul", { class: "jobs panel" }, approvals.map((a) => h("li", {}, h("a", { href: `#runs/${a.run}` },
+        h("span", { class: "dot waiting", "aria-hidden": "true" }),
+        h("span", { class: "what" }, h("b", {}, `${a.pipeline} · ${a.step}`), h("small", {}, a.message)),
+        h("span", { class: "when" }, h("small", {}, ago(a.created_at))))))))) ;
     if (token !== latest) return false;
     keep(runs, JSON.stringify([got.runs.map((r) => [r.id, r.state]), Math.floor(Date.now() / 10000)]), () =>
       got.runs.length
@@ -373,13 +381,15 @@ function graph(steps, takesFiles) {
   }
   const nodes = columns.flat().map((s) => {
     const p = at.get(s.id);
-    const note = s.source ? "of the run" : s.cached_from ? "cache hit" : s.state ? s.state : "";
-    const label = [s.source ? "files" : s.id, s.source ? note : s.tool, !s.source && note].filter(Boolean);
-    const node = svg("g", { class: `node ${s.source ? "source" : s.cached_from ? "cached" : s.state || "shape"}` },
+    const asking = s.approval?.state === "waiting";
+    const note = s.source ? "of the run" : s.cached_from ? "cache hit" : asking ? "needs approval" : s.state ? s.state : "";
+    const what = s.tool || "approval";
+    const label = [s.source ? "files" : s.id, s.source ? note : what, !s.source && note].filter(Boolean);
+    const node = svg("g", { class: `node ${s.source ? "source" : s.cached_from ? "cached" : asking ? "asking" : s.state || "shape"}` },
       svg("title", {}, label.join(", ")),
       svg("rect", { x: p.x, y: p.y, width: W, height: H, rx: 8 }),
       svg("text", { x: p.x + 12, y: p.y + (note && !s.source ? 19 : 24), class: "name" }, s.id),
-      svg("text", { x: p.x + 12, y: p.y + (note && !s.source ? 34 : 42) }, s.source ? note : s.tool),
+      svg("text", { x: p.x + 12, y: p.y + (note && !s.source ? 34 : 42) }, s.source ? note : what),
       !s.source && note && svg("text", { x: p.x + 12, y: p.y + 49, class: "note" }, note));
     return s.job ? svg("a", { href: `#jobs/${s.job}` }, node) : node;
   });
@@ -392,11 +402,40 @@ function graph(steps, takesFiles) {
       edges, nodes));
 }
 
+// decision is a step of a run that waits for a person: what is asked, the jobs
+// to look at first, and for a key that may, the two answers.
+function decision(run, step) {
+  const comment = h("input", { type: "text", maxlength: "1000", "aria-label": `Comment on ${step.id}`,
+    placeholder: "Comment, kept in the audit log" });
+  const buttons = [["approve", "Approve"], ["reject", "Reject"]].map(([verb, label]) => h("button", {
+    type: "button", class: verb, onclick: async () => {
+      for (const b of buttons) b.disabled = true;
+      try {
+        await api(`/v1/runs/${run.id}/steps/${step.id}/${verb}`, { method: "POST",
+          headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comment: comment.value }) });
+        say("");
+        route();
+      } catch (error) {
+        say(error.message);
+        for (const b of buttons) b.disabled = false;
+      }
+    } }, label));
+  const before = run.steps.filter((s) => (step.needs || []).includes(s.id) && s.job);
+  return h("section", { class: "decision" },
+    h("h2", {}, `${step.id} waits for approval`),
+    h("p", {}, step.approval.message),
+    before.length > 0 && h("p", {}, "Look at: ", before.map((s) => [h("a", { href: `#jobs/${s.job}` }, s.id), " "])),
+    h("p", { class: "muted" }, `Fails if nobody decides before ${new Date(step.approval.deadline).toLocaleString()}.`),
+    can("approve")
+      ? h("div", { class: "actions" }, comment, buttons)
+      : h("p", { class: "muted" }, "A key with the scope approve decides."));
+}
+
 function runView(token, id) {
   const head = h("div", {}), drawing = h("div", {}), files = h("div", { class: "files" });
-  const again = h("div", {});
+  const asks = h("div", {}), again = h("div", {});
   view.replaceChildren(h("a", { class: "back always", href: "#pipelines" }, "← Pipelines"),
-    h("article", { class: "panel" }, head, drawing, files, again));
+    h("article", { class: "panel" }, head, asks, drawing, files, again));
   const load = async () => {
     const run = await api(`/v1/runs/${encodeURIComponent(id)}`);
     if (token !== latest) return false;
@@ -417,12 +456,18 @@ function runView(token, id) {
         + (run.finished_at ? ` · took ${span(run.created_at, run.finished_at)}` : "")),
       retry,
     ]);
-    keep(drawing, JSON.stringify(steps.map((s) => [s.state, s.job])), () => [
+    const waiting = steps.filter((s) => s.approval?.state === "waiting");
+    keep(asks, JSON.stringify(waiting.map((s) => s.id)), () => waiting.map((s) => decision(run, s)));
+    keep(drawing, JSON.stringify(steps.map((s) => [s.state, s.job, s.approval?.state])), () => [
       graph(steps, false),
       h("ul", { class: "steps" }, steps.map((s) => h("li", {},
         s.job ? h("a", { href: `#jobs/${s.job}` }, h("b", {}, s.id)) : h("b", {}, s.id),
         badge(s.cached_from ? "cached" : s.state),
-        h("small", {}, s.error || (s.cached_from ? `result of job ${short(s.cached_from)}` : span(s.started_at, s.finished_at)))))),
+        h("small", {}, s.error || (s.cached_from ? `result of job ${short(s.cached_from)}`
+          // The key's name says more here than its id, which the audit log has.
+          : s.approval?.decided_at ? `${s.approval.state} by ${s.approval.decided_by?.replace(/^key \S{36} /, "") || "nobody in time"}`
+            + (s.approval.comment ? `: ${s.approval.comment}` : "")
+          : span(s.started_at, s.finished_at)))))),
     ]);
     keep(files, JSON.stringify((run.outputs || []).map((o) => o.name)), () => (run.outputs || []).map(output));
     keep(again, run.state, () => run.state !== "running" && can("submit")
@@ -521,7 +566,8 @@ async function keysView(token) {
   const table = h("div", { class: "scroll panel" });
   const made = h("p", { class: "secret", hidden: true });
   const name = h("input", { required: true, maxlength: "80", autocomplete: "off" });
-  const scopes = ["submit", "read", "admin"].map((s) => h("input", { type: "checkbox", value: s, checked: s !== "admin" }));
+  const scopes = ["submit", "read", "admin", "approve"].map((s) =>
+    h("input", { type: "checkbox", value: s, checked: s === "submit" || s === "read" }));
   const expires = h("select", {}, [["", "never"], ["24h", "in a day"], ["720h", "in 30 days"], ["2160h", "in 90 days"]]
     .map(([v, label]) => h("option", { value: v }, label)));
   const form = h("form", { class: "panel new", onsubmit: async (e) => {

@@ -23,10 +23,12 @@ const (
 	Submit Scope = "submit" // upload files and create jobs
 	Read   Scope = "read"   // read the project's jobs and their results
 	Admin  Scope = "admin"  // manage the project's keys and read its audit log
+	// Approve says yes or no to the steps of runs that wait for a person.
+	Approve Scope = "approve"
 )
 
 // All lists every scope.
-var All = []Scope{Submit, Read, Admin}
+var All = []Scope{Submit, Read, Admin, Approve}
 
 // DefaultProject is the project that exists from the start.
 var DefaultProject = uuid.MustParse("00000000-0000-0000-0000-000000000001")
@@ -126,11 +128,11 @@ func CheckName(s string) error {
 // CheckScopes returns the scopes in a fixed order, without repeats.
 func CheckScopes(scopes []Scope) ([]Scope, error) {
 	if len(scopes) == 0 {
-		return nil, errors.New("a key needs a scope: submit, read or admin")
+		return nil, errors.New("a key needs a scope: submit, read, admin or approve")
 	}
 	for _, s := range scopes {
 		if !slices.Contains(All, s) {
-			return nil, fmt.Errorf("%q is not a scope: submit, read or admin", s)
+			return nil, fmt.Errorf("%q is not a scope: submit, read, admin or approve", s)
 		}
 	}
 	var out []Scope

@@ -99,7 +99,7 @@ func key(ctx context.Context, c *client.Client, args []string) error {
 		flags := flag.NewFlagSet("key create", flag.ContinueOnError)
 		l := limitFlags(flags)
 		in := flags.String("project", "", "make the key in this project; needs the operator's key")
-		scopes := flags.String("scopes", "submit,read", "of submit, read and admin")
+		scopes := flags.String("scopes", "submit,read", "of submit, read, admin and approve")
 		expires := flags.Duration("expires", 0, "how long the key works, such as 720h; 0 is until revoked")
 		if err := flags.Parse(args[2:]); err != nil {
 			return err

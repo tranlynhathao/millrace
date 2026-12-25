@@ -248,7 +248,9 @@ func withinDay(ctx context.Context, tx pgx.Tx, who access.Principal) error {
 	if err := tx.QueryRow(ctx, `WITH counted AS (
 			SELECT owner FROM jobs WHERE project_id = $1 AND created_at > now() - interval '24 hours'
 			UNION ALL
-			SELECT r.owner FROM runs r, generate_series(1, jsonb_array_length(r.manifest -> 'steps')
+			SELECT r.owner FROM runs r, generate_series(1,
+				-- A step that waits for a person makes no job.
+				(SELECT count(*) FROM jsonb_array_elements(r.manifest -> 'steps') s WHERE s -> 'approve' IS NULL)
 				- (SELECT count(*) FROM jobs j WHERE j.run_id = r.id AND NOT j.superseded))
 			WHERE r.project_id = $1 AND r.state = 'running')
 		SELECT count(*), count(*) FILTER (WHERE owner = $2) FROM counted`, who.Project.ID, who.Key.ID).

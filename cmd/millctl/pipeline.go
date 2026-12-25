@@ -72,12 +72,21 @@ func printRun(run client.Run) error {
 	for _, s := range run.Steps {
 		note := s.Error
 		switch {
+		case s.Approval != nil:
+			note = s.Approval.State
+			if s.Approval.DecidedBy != "" {
+				note += " by " + s.Approval.DecidedBy
+			}
 		case s.CachedFrom != "":
 			note = "cache hit: the result of job " + s.CachedFrom
 		case s.StartedAt != nil && s.FinishedAt != nil:
 			note = strings.TrimSpace(s.FinishedAt.Sub(*s.StartedAt).Round(time.Millisecond).String() + " " + s.Error)
 		}
-		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", s.ID, s.Tool, s.State, note)
+		tool := s.Tool
+		if tool == "" {
+			tool = "approval"
+		}
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", s.ID, tool, s.State, note)
 	}
 	return w.Flush()
 }
@@ -102,7 +111,16 @@ func runPipeline(ctx context.Context, c *client.Client, name string, args []stri
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "run", run.ID)
-	if run, err = c.WaitRun(ctx, run.ID, 500*time.Millisecond); err != nil {
+	told := map[string]bool{}
+	run, err = c.FollowRun(ctx, run.ID, 500*time.Millisecond, func(run client.Run) {
+		for _, s := range run.Steps {
+			if a := s.Approval; a != nil && a.State == "waiting" && !told[s.ID] {
+				told[s.ID] = true
+				fmt.Fprintf(os.Stderr, "step %s waits for approval: %s\n  millctl approve %s %s\n", s.ID, a.Message, run.ID, s.ID)
+			}
+		}
+	})
+	if err != nil {
 		return err
 	}
 	if err := printRun(run); err != nil {

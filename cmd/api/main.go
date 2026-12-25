@@ -109,6 +109,7 @@ func run(log *slog.Logger) error {
 	sender := &hooks.Sender{Store: st, Client: guard.Client(10 * time.Second), Log: log.With("component", "webhooks")}
 	go sender.Run(ctx, q)
 	go srv.RunSchedules(ctx, time.Second)
+	go srv.RunApprovals(ctx, time.Second)
 
 	httpSrv := &http.Server{
 		Addr:              addr,
