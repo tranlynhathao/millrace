@@ -1,0 +1,166 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/tranlynhathao/millrace/internal/jobs"
+)
+
+// A job can be claimed when it is queued and its wait after a failure is over,
+// or when it is running and its lease ran out, its worker having died.
+const claimable = `((j.state = 'queued' AND j.available_at <= now()) OR (j.state = 'running' AND j.lease_until < now()))`
+
+// fairest picks the job of a tool that a free worker should take. Projects take
+// turns: the one with the fewest jobs of the tool running comes first, then the
+// one that has waited longest for a turn, and within a project the oldest job.
+// A project or key at its limit of running jobs is passed over. A job whose
+// lease ran out has no worker, so it takes no place.
+const fairest = `
+	SELECT c.id FROM projects p
+	CROSS JOIN LATERAL (
+		SELECT j.id, j.created_at FROM jobs j JOIN api_keys k ON k.id = j.owner
+		WHERE j.tool = $1 AND j.project_id = p.id AND j.state IN ('queued', 'running') AND ` + claimable + `
+			AND (k.running_jobs = 0 OR k.running_jobs > (SELECT count(*) FROM jobs r
+				WHERE r.project_id = p.id AND r.owner = k.id AND r.state = 'running' AND r.lease_until >= now()))
+		ORDER BY j.created_at, j.id LIMIT 1) c
+	LEFT JOIN turns t ON t.project_id = p.id AND t.tool = $1
+	WHERE p.running_jobs = 0 OR p.running_jobs > (SELECT count(*) FROM jobs r
+		WHERE r.project_id = p.id AND r.state = 'running' AND r.lease_until >= now())
+	ORDER BY (SELECT count(*) FROM jobs r
+			WHERE r.project_id = p.id AND r.tool = $1 AND r.state = 'running' AND r.lease_until >= now()),
+		t.served_at NULLS FIRST, c.created_at, c.id
+	LIMIT 1`
+
+// Next gives worker, which runs the given revision of the tool, the job of that
+// tool whose turn it is. When there is none to take, claimed is false and wait
+// says when to look again; a wait of zero means that no job of the tool is
+// waiting or running at all.
+func (s *Store) Next(ctx context.Context, tool, worker string, revision int,
+	lease time.Duration) (job jobs.Job, claimed bool, wait time.Duration, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// One claim of a tool at a time, so that two workers cannot both give
+		// the same project its turn or take a key's last place.
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('millrace.claim.' || $1, 0))", tool); err != nil {
+			return err
+		}
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, fairest, tool).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			var open int
+			var seconds float64
+			if err := tx.QueryRow(ctx, `SELECT count(*), coalesce(extract(epoch FROM
+					min(CASE state WHEN 'running' THEN lease_until ELSE available_at END) - now()), 0)::float8
+				FROM jobs WHERE tool = $1 AND state IN ('queued', 'running')`, tool).Scan(&open, &seconds); err != nil {
+				return err
+			}
+			if open > 0 {
+				// Held back by a lease, a pause after a failure, or a limit.
+				if wait = time.Duration(seconds * float64(time.Second)); wait <= 0 {
+					wait = time.Second
+				} else {
+					wait += 50 * time.Millisecond
+				}
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		job, claimed, err = claim(ctx, tx, id, worker, revision, lease)
+		if err != nil || !claimed {
+			wait = time.Second // another tool's claim took the project's last place
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO turns (project_id, tool, served_at) VALUES ($1, $2, clock_timestamp())
+			ON CONFLICT (project_id, tool) DO UPDATE SET served_at = excluded.served_at`, job.Project, tool)
+		return err
+	})
+	if err != nil {
+		return jobs.Job{}, false, 0, err
+	}
+	return job, claimed, wait, nil
+}
+
+// Claim is Next for one particular job: it makes worker its owner if nothing
+// stands in the way, whoever's turn it is.
+func (s *Store) Claim(ctx context.Context, id uuid.UUID, worker string, revision int,
+	lease time.Duration) (job jobs.Job, claimed bool, err error) {
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		job, claimed, err = claim(ctx, tx, id, worker, revision, lease)
+		return err
+	})
+	if err != nil || claimed {
+		return job, claimed, err
+	}
+	job, err = s.Job(ctx, id)
+	return job, false, err
+}
+
+func claim(ctx context.Context, tx pgx.Tx, id uuid.UUID, worker string, revision int,
+	lease time.Duration) (jobs.Job, bool, error) {
+	full, err := busy(ctx, tx, id)
+	if err != nil || full {
+		return jobs.Job{}, false, err
+	}
+	job, err := scanJob(tx.QueryRow(ctx, `
+		UPDATE jobs AS j SET state = 'running', attempts = attempts + 1, epoch = epoch + 1, worker = $2,
+			tool_revision = $4, lease_until = now() + $3 * interval '1 millisecond', started_at = coalesce(started_at, now()),
+			error_kind = NULL, error = NULL
+		WHERE id = $1 AND (state = 'queued' OR (state = 'running' AND lease_until < now()))
+		RETURNING `+jobColumns, id, worker, lease.Milliseconds(), revision))
+	if errors.Is(err, ErrNotFound) {
+		return jobs.Job{}, false, nil
+	}
+	return job, err == nil, err
+}
+
+// busy reports whether the job must wait because of a limit on running jobs.
+// Claims under a limit hold the project's row, so two cannot both take the
+// last place.
+func busy(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
+	var project, owner uuid.UUID
+	var ofProject, ofKey int
+	err := tx.QueryRow(ctx, `SELECT j.project_id, j.owner, p.running_jobs, k.running_jobs FROM jobs j
+		JOIN projects p ON p.id = j.project_id JOIN api_keys k ON k.id = j.owner WHERE j.id = $1`, id).
+		Scan(&project, &owner, &ofProject, &ofKey)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // the claim will say that there is no such job
+	}
+	if err != nil || (ofProject == 0 && ofKey == 0) {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, "SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE", project); err != nil {
+		return false, err
+	}
+	var runningProject, runningKey int
+	// A job whose lease ran out has no worker, so it takes no place.
+	err = tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE owner = $2) FROM jobs
+		WHERE project_id = $1 AND state = 'running' AND lease_until >= now() AND id <> $3`, project, owner, id).
+		Scan(&runningProject, &runningKey)
+	return (ofProject > 0 && runningProject >= ofProject) || (ofKey > 0 && runningKey >= ofKey), err
+}
+
+// Waiting counts, for each tool, the jobs that need a message in the queue to
+// be run: those queued or running whose first message has been published.
+func (s *Store) Waiting(ctx context.Context) (map[string]int, error) {
+	rows, err := s.pool.Query(ctx, `SELECT j.tool, count(*) FROM jobs j
+		WHERE j.state IN ('queued', 'running')
+			AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.job_id = j.id AND o.published_at IS NULL)
+		GROUP BY j.tool`)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]int{}
+	var tool string
+	var n int
+	_, err = pgx.ForEachRow(rows, []any{&tool, &n}, func() error {
+		out[tool] = n
+		return nil
+	})
+	return out, err
+}

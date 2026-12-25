@@ -81,6 +81,7 @@ function picker(inputs) {
     if (!many) chosen.length = 0;
     chosen.push(...files);
     chosen.splice(inputs.max);
+    say("");
     draw();
   };
   input.addEventListener("change", () => { add(input.files); input.value = ""; });

@@ -146,36 +146,36 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		_ = msg.Term()
 		return
 	}
-	ctx, span := obs.Tracer.Start(obs.ExtractMessage(ctx, msg.Headers()), "attempt",
-		trace.WithSpanKind(trace.SpanKindConsumer),
-		trace.WithAttributes(attribute.String("job.id", m.JobID.String()), attribute.String("worker.id", w.ID)))
+	// The message stands for a job that waits, not for the one that will run:
+	// the projects take turns.
+	job, claimed, wait, err := w.Store.Next(ctx, w.Tool.Name, w.ID, w.Tool.Revision, w.Lease)
+	switch {
+	case err != nil:
+		w.Log.Warn("claim", "err", err)
+		_ = msg.NakWithDelay(5 * time.Second)
+		return
+	case !claimed && wait == 0:
+		_ = msg.Ack() // no job of the tool is left: one message too many
+		return
+	case !claimed:
+		_ = msg.NakWithDelay(wait) // held back by a lease, a pause or a limit
+		return
+	}
+	// The trace goes on from the message when it is the job's own.
+	parent := obs.ExtractMessage(ctx, msg.Headers())
+	if m.JobID != job.ID {
+		parent = obs.Extract(ctx, job.Trace)
+	}
+	ctx, span := obs.Tracer.Start(parent, "attempt", trace.WithSpanKind(trace.SpanKindConsumer),
+		trace.WithAttributes(attribute.String("job.id", job.ID.String()), attribute.String("worker.id", w.ID)))
 	outcome := "not claimed"
 	defer func() {
 		span.SetAttributes(attribute.String("job.outcome", outcome))
 		span.End()
 	}()
-	log := w.Log.With("job_id", m.JobID)
+	log := w.Log.With("job_id", job.ID)
 	if id := span.SpanContext().TraceID(); id.IsValid() {
 		log = log.With("trace_id", id.String())
-	}
-	job, claimed, err := w.Store.Claim(ctx, m.JobID, w.ID, w.Tool.Revision, w.Lease)
-	if err != nil {
-		log.Warn("claim", "err", err)
-		_ = msg.NakWithDelay(5 * time.Second)
-		return
-	}
-	if !claimed {
-		switch {
-		case job.State.Terminal():
-			_ = msg.Ack() // a duplicate delivery of a finished job
-		case job.State == jobs.Running:
-			// Another worker holds the lease, or held it and died: the queue
-			// redelivers at about the moment the lease ends, often just before.
-			_ = msg.NakWithDelay(job.LeaseLeft + 50*time.Millisecond)
-		default:
-			_ = msg.NakWithDelay(time.Second)
-		}
-		return
 	}
 	log = log.With("attempt", job.Attempts)
 	span.SetAttributes(attribute.Int("job.attempt", job.Attempts), attribute.Int64("job.epoch", job.Epoch))
@@ -259,15 +259,19 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 			_ = msg.NakWithDelay(5 * time.Second)
 			return
 		} else if !ok {
+			// The message still stands for a job: whoever took this one over
+			// holds another message.
 			log.Warn("success not recorded: the attempt was taken over")
+			_ = msg.NakWithDelay(time.Second)
+			return
 		}
 		_ = msg.Ack()
 		count("succeeded")
 		obs.JobLatency.WithLabelValues(w.Tool.Name).Observe(time.Since(job.CreatedAt).Seconds())
 		log.Info("succeeded")
 	case errors.As(runErr, &failure) && failure.Final:
-		if _, _, err := w.Store.Fail(finish, job.ID, job.Epoch, true, failure.Kind, short(failure.Message)); err != nil {
-			log.Error("record failure", "err", err)
+		if _, ok, err := w.Store.Fail(finish, job.ID, job.Epoch, true, failure.Kind, short(failure.Message), 0); err != nil || !ok {
+			log.Error("record failure", "err", err, "recorded", ok)
 			_ = msg.NakWithDelay(5 * time.Second)
 			return
 		}
@@ -279,7 +283,8 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 		if failure != nil {
 			kind = failure.Kind
 		}
-		state, _, err := w.Store.Fail(finish, job.ID, job.Epoch, false, kind, publicMessage(kind))
+		delay := backoff(job.Attempts)
+		state, _, err := w.Store.Fail(finish, job.ID, job.Epoch, false, kind, publicMessage(kind), delay)
 		if err != nil {
 			log.Error("record failure", "err", err)
 			_ = msg.NakWithDelay(5 * time.Second)
@@ -291,7 +296,6 @@ func (w *Worker) handle(ctx context.Context, runner tool.Runner, msg jetstream.M
 			count("dead")
 			return
 		}
-		delay := backoff(job.Attempts)
 		_ = msg.NakWithDelay(delay)
 		count("retried")
 		log.Warn("will retry", "kind", kind, "err", runErr, "in", delay)

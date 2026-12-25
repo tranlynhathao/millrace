@@ -63,6 +63,9 @@ var (
 	OutboxPublished = factory.NewCounter(prometheus.CounterOpts{
 		Name: "millrace_outbox_published_total", Help: "Outbox messages published to the queue.",
 	})
+	MessagesRestored = factory.NewCounter(prometheus.CounterOpts{
+		Name: "millrace_messages_restored_total", Help: "Queue messages published again for jobs that had none.",
+	})
 	OutboxErrors = factory.NewCounter(prometheus.CounterOpts{
 		Name: "millrace_outbox_publish_errors_total", Help: "Failed attempts to publish an outbox batch.",
 	})

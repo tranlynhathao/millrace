@@ -53,6 +53,33 @@ jobs:
       - uses: actions/upload-artifact@v7
         with: { name: kubernetes, path: runs/burst.json }
 
+  # How long one team's job waits behind another's two hundred: the commit from
+  # before projects took turns, then this one, three times each on one machine.
+  fair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with: { submodules: true, fetch-depth: 0 }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: git worktree add ../before 969fb1d && git -C ../before submodule update --init
+      - run: |
+          measure() { # the code to measure, its name
+            make -C "$1" up
+            for n in 1 2 3; do go run ./test/load/fair -out "runs/fair/$2-$n.json"; done
+            make -C "$1" down
+          }
+          mkdir -p runs/fair
+          measure ../before before
+          measure . after
+          # The demo replays the middle one of the three.
+          median() { jq -s 'sort_by(.b_seconds)[1]' runs/fair/$1-*.json; }
+          jq -n --argjson before "$(median before)" --argjson after "$(median after)" '{$before, $after}' > runs/fair.json
+        env: { WORKERS: "3", RATE_PER_SECOND: "1000" }
+      - uses: actions/upload-artifact@v7
+        with: { name: fair, path: runs }
+
   load:
     runs-on: ubuntu-latest
     timeout-minutes: 40

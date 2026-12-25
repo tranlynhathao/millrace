@@ -322,11 +322,11 @@ func advance(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 		job := uuid.New()
 		spec := jobs.Spec{Tool: s.Tool, Params: values, Inputs: files}
 		if _, err := tx.Exec(ctx, `INSERT INTO jobs (id, owner, project_id, request_hash, tool, params, inputs,
-				max_attempts, run_id, step, timeout_ms, use_cache, state, error_kind, error, finished_at)
+				max_attempts, run_id, step, timeout_ms, use_cache, state, error_kind, error, finished_at, headers)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::job_state, nullif($14, ''), nullif($15, ''),
-				CASE WHEN $13 = 'failed' THEN now() END)`,
+				CASE WHEN $13 = 'failed' THEN now() END, $16)`,
 			job, owner, project, spec.Hash(), s.Tool, values, files, attempts, id, s.ID, s.Limit().Milliseconds(),
-			s.Cached(), string(state), kind, message); err != nil {
+			s.Cached(), string(state), kind, message, headers); err != nil {
 			return err
 		}
 		if broken != nil {

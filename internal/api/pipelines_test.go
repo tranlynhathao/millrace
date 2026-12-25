@@ -90,7 +90,7 @@ func TestAPipelineRunsStepByStepAndResumes(t *testing.T) {
 
 	// One side fails for good; the other goes on as far as it can.
 	left := run.job("left")
-	if _, _, err := s.store.Fail(t.Context(), left, claim(left), false, "tool_error", "broke"); err != nil {
+	if _, _, err := s.store.Fail(t.Context(), left, claim(left), false, "tool_error", "broke", 0); err != nil {
 		t.Fatal(err)
 	}
 	s.finish(run.job("right"), "r")
@@ -141,7 +141,7 @@ func TestAPipelineRunsStepByStepAndResumes(t *testing.T) {
 	s.want(http.StatusTooManyRequests, nil, tight.Secret, "POST", "/v1/jobs", `{"tool":"copy","inputs":["`+s.upload(tight)+`"]}`)
 	for _, step := range []string{"left", "right"} {
 		id := first.job(step)
-		if _, _, err := s.store.Fail(t.Context(), id, claim(id), true, "refused", "no"); err != nil {
+		if _, _, err := s.store.Fail(t.Context(), id, claim(id), true, "refused", "no", 0); err != nil {
 			t.Fatal(err)
 		}
 	}

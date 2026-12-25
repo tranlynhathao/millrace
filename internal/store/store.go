@@ -186,11 +186,13 @@ func (s *Store) insertJob(ctx context.Context, tx pgx.Tx, who access.Principal, 
 	}
 	project, owner := who.Project.ID, who.Key.ID
 	id := uuid.New()
+	hdrs, _ := json.Marshal(headers)
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO jobs (id, owner, project_id, idempotency_key, request_hash, tool, params, inputs, max_attempts, use_cache)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		INSERT INTO jobs (id, owner, project_id, idempotency_key, request_hash, tool, params, inputs, max_attempts, use_cache,
+			headers)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (owner, idempotency_key) DO NOTHING`,
-		id, owner, project, key, spec.Hash(), spec.Tool, spec.Params, spec.Inputs, maxAttempts, spec.Cache)
+		id, owner, project, key, spec.Hash(), spec.Tool, spec.Params, spec.Inputs, maxAttempts, spec.Cache, hdrs)
 	if err != nil {
 		return job, false, err
 	}
@@ -212,7 +214,6 @@ func (s *Store) insertJob(ctx context.Context, tx pgx.Tx, who access.Principal, 
 	}
 
 	payload, _ := json.Marshal(jobs.Message{JobID: id}) // a Message always marshals
-	hdrs, _ := json.Marshal(headers)
 	if _, err := tx.Exec(ctx, "INSERT INTO outbox (job_id, subject, payload, headers) VALUES ($1, $2, $3, $4)",
 		id, jobs.Subject(spec.Tool), payload, hdrs); err != nil {
 		return job, false, err
@@ -269,17 +270,17 @@ type querier interface {
 const jobColumns = `id, owner, project_id, tool, coalesce(tool_revision, 0), params, inputs, state, attempts, max_attempts, epoch,
 	coalesce(worker, ''), result, coalesce(outputs, '[]'), coalesce(error_kind, ''), coalesce(error, ''), created_at, started_at, finished_at,
 	coalesce(greatest(0, extract(epoch FROM lease_until - now())), 0)::float8,
-	run_id, coalesce(step, ''), cached_from, timeout_ms, use_cache`
+	run_id, coalesce(step, ''), cached_from, timeout_ms, use_cache, headers`
 
 func scanJob(row pgx.Row) (jobs.Job, error) {
 	var j jobs.Job
 	var state string
-	var params, result, outputs []byte
+	var params, result, outputs, headers []byte
 	var leaseLeft float64
 	var timeout int64
 	err := row.Scan(&j.ID, &j.Owner, &j.Project, &j.Tool, &j.Revision, &params, &j.Inputs, &state, &j.Attempts, &j.MaxAttempts,
 		&j.Epoch, &j.Worker, &result, &outputs, &j.ErrorKind, &j.Error, &j.CreatedAt, &j.StartedAt, &j.FinishedAt,
-		&leaseLeft, &j.Run, &j.Step, &j.CachedFrom, &timeout, &j.Cache)
+		&leaseLeft, &j.Run, &j.Step, &j.CachedFrom, &timeout, &j.Cache, &headers)
 	j.Timeout = time.Duration(timeout) * time.Millisecond
 	if errors.Is(err, pgx.ErrNoRows) {
 		return j, ErrNotFound
@@ -289,6 +290,7 @@ func scanJob(row pgx.Row) (jobs.Job, error) {
 	}
 	j.Params, j.State, j.Result = params, jobs.State(state), result
 	j.LeaseLeft = time.Duration(leaseLeft * float64(time.Second))
+	_ = json.Unmarshal(headers, &j.Trace) // written by the service as a JSON object, or null
 	return j, json.Unmarshal(outputs, &j.Outputs)
 }
 
@@ -316,63 +318,6 @@ func (s *Store) ListJobs(ctx context.Context, project uuid.UUID, state, toolName
 // Job returns any job, for workers.
 func (s *Store) Job(ctx context.Context, id uuid.UUID) (jobs.Job, error) {
 	return scanJob(s.pool.QueryRow(ctx, "SELECT "+jobColumns+" FROM jobs WHERE id = $1", id))
-}
-
-// Claim makes worker, which runs the given revision of the tool, the owner of
-// a queued job, or of a running job whose lease ran out (its worker died). It
-// returns the job with its new attempt number, or claimed=false with the job as
-// it is when someone else holds it, it is finished, or its project or key
-// already runs as many jobs as it may.
-func (s *Store) Claim(ctx context.Context, id uuid.UUID, worker string, revision int,
-	lease time.Duration) (job jobs.Job, claimed bool, err error) {
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		full, err := busy(ctx, tx, id)
-		if err != nil || full {
-			return err
-		}
-		job, err = scanJob(tx.QueryRow(ctx, `
-			UPDATE jobs SET state = 'running', attempts = attempts + 1, epoch = epoch + 1, worker = $2,
-				tool_revision = $4, lease_until = now() + $3 * interval '1 millisecond', started_at = coalesce(started_at, now()),
-				error_kind = NULL, error = NULL
-			WHERE id = $1 AND (state = 'queued' OR (state = 'running' AND lease_until < now()))
-			RETURNING `+jobColumns, id, worker, lease.Milliseconds(), revision))
-		if errors.Is(err, ErrNotFound) {
-			return nil
-		}
-		claimed = err == nil
-		return err
-	})
-	if err != nil || claimed {
-		return job, claimed, err
-	}
-	job, err = s.Job(ctx, id)
-	return job, false, err
-}
-
-// busy reports whether the job must wait because of a limit on running jobs.
-// Claims under a limit hold the project's row, so two cannot both take the
-// last place.
-func busy(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
-	var project, owner uuid.UUID
-	var ofProject, ofKey int
-	err := tx.QueryRow(ctx, `SELECT j.project_id, j.owner, p.running_jobs, k.running_jobs FROM jobs j
-		JOIN projects p ON p.id = j.project_id JOIN api_keys k ON k.id = j.owner WHERE j.id = $1`, id).
-		Scan(&project, &owner, &ofProject, &ofKey)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil // the claim will say that there is no such job
-	}
-	if err != nil || (ofProject == 0 && ofKey == 0) {
-		return false, err
-	}
-	if _, err := tx.Exec(ctx, "SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE", project); err != nil {
-		return false, err
-	}
-	var runningProject, runningKey int
-	// A job whose lease ran out has no worker, so it takes no place.
-	err = tx.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE owner = $2) FROM jobs
-		WHERE project_id = $1 AND state = 'running' AND lease_until >= now() AND id <> $3`, project, owner, id).
-		Scan(&runningProject, &runningKey)
-	return (ofProject > 0 && runningProject >= ofProject) || (ofKey > 0 && runningKey >= ofKey), err
 }
 
 // Extend renews the lease of the claim the worker holds. It returns false
@@ -441,17 +386,19 @@ func (s *Store) end(ctx context.Context, sql string, args ...any) (state jobs.St
 
 // Fail ends an attempt that failed. A permanent failure (the request's fault)
 // ends the job as failed. A transient one puts the job back in the queue, or
-// ends it as dead once max_attempts attempts were made. It returns the state
-// the job is left in.
-func (s *Store) Fail(ctx context.Context, id uuid.UUID, epoch int64, permanent bool, kind, message string) (jobs.State, bool, error) {
+// ends it as dead once max_attempts attempts were made. The next attempt waits
+// for pause. It returns the state the job is left in.
+func (s *Store) Fail(ctx context.Context, id uuid.UUID, epoch int64, permanent bool, kind, message string,
+	pause time.Duration) (jobs.State, bool, error) {
 	return s.end(ctx, `
 		UPDATE jobs SET
 			state = CASE WHEN $3 THEN 'failed'::job_state
 			             WHEN attempts >= max_attempts THEN 'dead'::job_state
 			             ELSE 'queued'::job_state END,
 			error_kind = $4, error = $5, lease_until = NULL, worker = NULL,
+			available_at = now() + $6 * interval '1 millisecond',
 			finished_at = CASE WHEN $3 OR attempts >= max_attempts THEN now() END
-		WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, permanent, kind, message)
+		WHERE id = $1 AND epoch = $2 AND state = 'running'`, id, epoch, permanent, kind, message, pause.Milliseconds())
 }
 
 // Release gives a job back to the queue without counting the attempt, for a

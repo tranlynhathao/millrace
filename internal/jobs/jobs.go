@@ -95,10 +95,13 @@ type Job struct {
 	FinishedAt  *time.Time      `json:"finished_at,omitempty"`
 	// LeaseLeft is how much longer the worker running it has the job to itself.
 	LeaseLeft time.Duration `json:"-"`
+	// Trace holds the headers of the trace the job was submitted in.
+	Trace map[string]string `json:"-"`
 }
 
-// Message is what travels on the queue. It carries only the id: the database
-// is the source of truth, and a worker reads the job from it.
+// Message is what travels on the queue: one for every job that waits. It says
+// that a job of its tool wants a worker; which one runs is decided by turns
+// when a worker takes the message, and the database is the source of truth.
 type Message struct {
 	JobID uuid.UUID `json:"job_id"`
 }

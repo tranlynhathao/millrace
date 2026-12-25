@@ -8,23 +8,31 @@ package relay
 
 import (
 	"context"
+	"encoding/json"
 	"log/slog"
 	"maps"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/tranlynhathao/millrace/internal/jobs"
 	"github.com/tranlynhathao/millrace/internal/obs"
-	"github.com/tranlynhathao/millrace/internal/queue"
 	"github.com/tranlynhathao/millrace/internal/store"
 )
+
+// Queue is what the relay needs of the queue.
+type Queue interface {
+	Publish(ctx context.Context, subject, msgID string, payload []byte, headers map[string]string) error
+	Pending(ctx context.Context, tool string) (waiting, inFlight uint64, err error)
+}
 
 // Relay publishes the outbox.
 type Relay struct {
 	Store *store.Store
-	Queue *queue.Queue
+	Queue Queue
 	Log   *slog.Logger
 	// Poll is the fallback interval; new rows wake the relay at once through
 	// LISTEN/NOTIFY.
@@ -32,6 +40,8 @@ type Relay struct {
 	Batch int
 	// Retain is how long published rows are kept for debugging.
 	Retain time.Duration
+
+	short map[string]int // messages each tool was short of at the last look
 }
 
 // Run publishes until ctx ends.
@@ -108,10 +118,52 @@ func listenOnce(ctx context.Context, pool *pgxpool.Pool, wake chan<- struct{}) e
 	}
 }
 
+// Restore makes sure that no job waits for a message that will not come. A
+// worker takes one message to claim one job, so a tool needs as many messages
+// as it has jobs waiting or running. The queue can have fewer: it drops a
+// message after a day, or lost its data. When a tool is short at two looks in a
+// row the difference is published again; a message too many costs nothing, as
+// it is dropped once nothing is left to do.
+func (r *Relay) Restore(ctx context.Context) error {
+	waiting, err := r.Store.Waiting(ctx)
+	if err != nil {
+		return err
+	}
+	short := map[string]int{}
+	for tool, jobCount := range waiting {
+		pending, inFlight, err := r.Queue.Pending(ctx, tool)
+		if err != nil {
+			return err
+		}
+		missing := jobCount - int(pending+inFlight)
+		if missing <= 0 {
+			continue
+		}
+		short[tool] = missing
+		n := min(missing, r.short[tool])
+		for range n {
+			payload, _ := json.Marshal(jobs.Message{}) // names no job
+			if err := r.Queue.Publish(ctx, jobs.Subject(tool), "again-"+uuid.NewString(), payload, nil); err != nil {
+				return err
+			}
+		}
+		if n > 0 {
+			obs.MessagesRestored.Add(float64(n))
+			r.Log.Warn("published messages again", "tool", tool, "count", n)
+			delete(short, tool)
+		}
+	}
+	r.short = short
+	return nil
+}
+
 func (r *Relay) housekeeping(ctx context.Context) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
 	for {
+		if err := r.Restore(ctx); err != nil && ctx.Err() == nil {
+			r.Log.Warn("restore messages", "err", err)
+		}
 		count, oldest, err := r.Store.OutboxBacklog(ctx)
 		if err == nil {
 			obs.OutboxBacklog.Set(float64(count))
