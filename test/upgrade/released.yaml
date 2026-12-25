@@ -1,0 +1,14 @@
+# The release that is replaced, with two copies of the API and two workers.
+config:
+  s3: { publicEndpoint: "localhost:58433" }
+api:
+  replicas: 2
+  service: { type: NodePort, port: 80, nodePort: 30080 }
+tools:
+  pdf-text:
+    image: { repository: ghcr.io/tranlynhathao/millrace/pdf-text, tag: "" }
+    slots: 1
+    resources:
+      requests: { cpu: 100m, memory: 64Mi }
+      limits: { memory: 512Mi }
+    scaling: { min: 2, max: 2, jobsPerWorker: 4, cooldownSeconds: 30 }

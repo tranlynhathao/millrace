@@ -1,0 +1,6 @@
+# What `make kind-upgrade` builds from this tree, over released.yaml.
+api:
+  image: { repository: millrace/api, tag: dev, pullPolicy: Never }
+tools:
+  pdf-text:
+    image: { repository: millrace/pdf-text, tag: dev, pullPolicy: Never }

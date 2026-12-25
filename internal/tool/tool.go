@@ -165,19 +165,35 @@ func Load(path string) (*Tool, error) {
 	return t, err
 }
 
-// Parse reads a manifest, in YAML or JSON, and checks it.
+// Parse reads a manifest, in YAML or JSON, and checks it. A field it does not
+// know is an error: it is probably a misspelt one.
 func Parse(b []byte) (*Tool, error) {
 	var t Tool
 	if err := yaml.UnmarshalStrict(b, &t); err != nil {
 		return nil, err
 	}
+	return finish(&t)
+}
+
+// ParseStored reads a manifest a worker registered. That worker may be of a
+// newer release than the reader, so a field that is not known is passed over.
+func ParseStored(b []byte) (*Tool, error) {
+	var t Tool
+	if err := json.Unmarshal(b, &t); err != nil {
+		return nil, err
+	}
+	return finish(&t)
+}
+
+// finish fills in what was left out and checks the rest.
+func finish(t *Tool) (*Tool, error) {
 	if t.Run.Timeout == 0 {
 		t.Run.Timeout = Duration(2 * time.Minute)
 	}
 	if t.Run.StartTimeout == 0 {
 		t.Run.StartTimeout = Duration(2 * time.Minute)
 	}
-	return &t, t.check()
+	return t, t.check()
 }
 
 func (t *Tool) check() error {

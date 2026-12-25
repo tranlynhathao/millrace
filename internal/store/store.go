@@ -124,7 +124,11 @@ var ErrRevisionChanged = errors.New("this revision was registered with a differe
 
 // RegisterTool makes a tool known to clients. Doing it again changes nothing.
 func (s *Store) RegisterTool(ctx context.Context, t *tool.Tool) error {
-	manifest, err := json.Marshal(t)
+	// The sandbox is the worker's own business, read from its own file. Kept
+	// here it would be a field that a release before it cannot read.
+	known := *t
+	known.Sandbox = nil
+	manifest, err := json.Marshal(&known)
 	if err != nil {
 		return err
 	}
@@ -155,7 +159,7 @@ func (s *Store) Tools(ctx context.Context, project, name string) ([]*tool.Tool, 
 		if err := row.Scan(&manifest); err != nil {
 			return nil, err
 		}
-		return tool.Parse(manifest)
+		return tool.ParseStored(manifest)
 	})
 }
 

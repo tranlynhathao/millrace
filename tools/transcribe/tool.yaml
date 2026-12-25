@@ -1,5 +1,5 @@
 name: transcribe
-revision: 2
+revision: 1
 description: Writes down what is said in a recording, as plain text and as subtitles.
 inputs:
   description: The recording.
