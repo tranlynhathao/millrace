@@ -21,7 +21,7 @@ import time
 import urllib.request
 
 RELEASE = "0.4.0"
-SOURCE = "@COMMIT@"  # the commit the tools' programs and manifests are read from
+SOURCE = "1bc881b6863714ac5b51377066e205d221b680a8"  # the commit the tools' programs and manifests are read from
 REPOSITORY = "tranlynhathao/millrace"
 ROOT = "/content/mr"
 EMBED_JOBS, SCENE_JOBS = 1000, 6
