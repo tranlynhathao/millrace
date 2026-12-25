@@ -59,8 +59,11 @@ type Server struct {
 	Burst         int
 	// OperatorKey manages projects; empty turns that off.
 	OperatorKey string
+	// MaxWaiting bounds the MCP calls of a project waiting at once; 0 is 32.
+	MaxWaiting int
 
 	limiters sync.Map // key or project id -> *rate.Limiter
+	waiting  sync.Map // project id -> *atomic.Int32
 
 	stopOnce, chanOnce sync.Once
 	stop               chan struct{}

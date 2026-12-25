@@ -1,13 +1,17 @@
 package api
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -34,7 +38,54 @@ const (
 	// defaultWait and maxWait bound how long one call waits for its job.
 	defaultWait = 60 * time.Second
 	maxWait     = 10 * time.Minute
+	// defaultMaxWaiting is how many calls of one project a replica lets wait
+	// at once; the others are answered with their job's id at once.
+	defaultMaxWaiting = 32
+	// A waiting call looks at its job this often at first, and less often the
+	// longer nothing happens.
+	firstPoll, slowestPoll = 100 * time.Millisecond, 2 * time.Second
 )
+
+// waitFor takes one of the project's places for waiting calls, if one is free.
+func (s *Server) waitFor(project uuid.UUID) (release func(), ok bool) {
+	most := s.MaxWaiting
+	if most == 0 {
+		most = defaultMaxWaiting
+	}
+	got, _ := s.waiting.LoadOrStore(project, &atomic.Int32{})
+	n := got.(*atomic.Int32)
+	if int(n.Add(1)) > most {
+		n.Add(-1)
+		return nil, false
+	}
+	return func() { n.Add(-1) }, true
+}
+
+// oneMessage refuses a batch of messages, which would run many calls for the
+// price of one request. The protocol has had no batches since 2025-06-18.
+func oneMessage(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			body := bufio.NewReader(http.MaxBytesReader(w, r.Body, maxMCPBody))
+			for {
+				b, err := body.Peek(1)
+				if err != nil || !bytes.ContainsAny(b, " \t\r\n") {
+					if err == nil && b[0] == '[' {
+						problem(w, http.StatusBadRequest, "batches are not served", "send one message a request")
+						return
+					}
+					break
+				}
+				_, _ = body.Discard(1)
+			}
+			r.Body = struct {
+				io.Reader
+				io.Closer
+			}{body, r.Body}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 func (s *Server) mcpHandler() http.Handler {
 	protocol := mcp.NewStreamableHTTPHandler(func(r *http.Request) *mcp.Server {
@@ -47,7 +98,7 @@ func (s *Server) mcpHandler() http.Handler {
 	}, &mcp.StreamableHTTPOptions{Stateless: true, PropagateRequestCancellation: true,
 		MaxRequestBodyBytes: maxMCPBody, Logger: s.Log})
 	// A page of another site must not be able to call tools through a browser.
-	guarded := http.NewCrossOriginProtection().Handler(protocol)
+	guarded := http.NewCrossOriginProtection().Handler(oneMessage(protocol))
 	return s.authed("", func(w http.ResponseWriter, r *http.Request) {
 		// A call waits for its job, far longer than other requests may take.
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(maxWait + time.Minute))
@@ -297,7 +348,16 @@ func (s *Server) follow(ctx context.Context, who access.Principal, r *mcp.CallTo
 	start, said, last := time.Now(), "", time.Time{}
 	over := time.NewTimer(wait)
 	defer over.Stop()
-	tick := time.NewTicker(250 * time.Millisecond)
+	note := ""
+	if wait > 0 && !job.State.Terminal() {
+		if release, ok := s.waitFor(who.Project.ID); ok {
+			defer release()
+		} else {
+			wait, note = 0, "too many calls are waiting already: ask `job` with this id later"
+		}
+	}
+	every := firstPoll
+	tick := time.NewTimer(every)
 	defer tick.Stop()
 	for !job.State.Terminal() && wait > 0 {
 		// The first report carries the id, so that it is known even if the
@@ -323,10 +383,19 @@ func (s *Server) follow(ctx context.Context, who access.Principal, r *mcp.CallTo
 			if err != nil {
 				return s.refused(err)
 			}
+			if got.State != job.State || got.Attempts != job.Attempts {
+				every = firstPoll
+			} else {
+				every = min(every*2, slowestPoll)
+			}
+			tick.Reset(every)
 			job = got
 		}
 	}
 	state := s.mcpState(ctx, job)
+	if note != "" {
+		state.Note = note
+	}
 	return answer(state, job.State == jobs.Failed || job.State == jobs.Dead)
 }
 
