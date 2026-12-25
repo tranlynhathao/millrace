@@ -14,6 +14,7 @@ def run(jobs):
     words = [job.params["word"] for job in jobs]
     if "break" in words:
         raise RuntimeError("the model does not like it")
+    millrace.progress(50)  # with several jobs at hand, whose would it be?
     for job in jobs:
         print("printed")
         job.log("mine")
@@ -41,6 +42,10 @@ class BatchTest(unittest.TestCase):
         self.assertEqual(results[1]["error"], {"kind": "no", "message": "refused", "final": True})
         # What was printed with three jobs at hand is in none of their logs.
         self.assertEqual(said, [{"job": i, "log": "mine"} for i in range(3)])
+
+    def test_one_job_alone_has_the_tools_progress(self):
+        said, _ = self.ask("a")
+        self.assertIn({"job": 0, "progress": 50}, said)
 
     def test_a_batch_that_raises_is_tried_one_by_one(self):
         said, results = self.ask("a", "break", "c")

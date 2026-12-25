@@ -231,7 +231,7 @@ type server struct {
 
 type reply struct {
 	// Job says which of a batch a line is about, and Results answers them all.
-	Job      int             `json:"job"`
+	Job      *int            `json:"job"`
 	Results  []reply         `json:"results"`
 	Ready    bool            `json:"ready"`
 	Log      *string         `json:"log"`
@@ -372,8 +372,17 @@ func (s *server) ask(ctx context.Context, line []byte, about []Request, answered
 	}()
 	got, err := s.answer(limited)
 	for err == nil && (got.Log != nil || got.Progress != nil) && !answered(got) {
-		if got.Job >= 0 && got.Job < len(about) {
-			r := about[got.Job]
+		// With several jobs at hand a line must say whose it is: guessing could
+		// put one project's words in another's log.
+		place := -1
+		switch {
+		case got.Job != nil:
+			place = *got.Job
+		case len(about) == 1:
+			place = 0
+		}
+		if place >= 0 && place < len(about) {
+			r := about[place]
 			if got.Log != nil && r.Say != nil {
 				r.Say(*got.Log)
 			}

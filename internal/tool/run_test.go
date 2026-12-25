@@ -178,3 +178,25 @@ func TestExpand(t *testing.T) {
 		t.Fatalf("a value became an option: %q", got)
 	}
 }
+
+// A line that does not say which job of a batch it is about goes to none.
+func TestBatchLinesNameTheirJob(t *testing.T) {
+	program := `echo '{"ready":true}'; read line; echo '{"log":"whose"}'; echo '{"job":1,"log":"mine"}'
+echo '{"results":[{"result":{}},{"result":{}}]}'`
+	s := &server{tool: &Tool{Name: "t", Run: Run{Serve: []string{"sh", "-c", program}, Batch: &Batch{Max: 2},
+		Timeout: Duration(10 * time.Second), StartTimeout: Duration(10 * time.Second)}}}
+	defer s.Close()
+	said := make([][]string, 2)
+	batch := make([]Request, 2)
+	for i := range batch {
+		batch[i] = Request{Say: func(line string) { said[i] = append(said[i], line) }}
+	}
+	for i, o := range s.RunBatch(t.Context(), batch) {
+		if o.Err != nil {
+			t.Fatal(i, o.Err)
+		}
+	}
+	if len(said[0]) != 0 || len(said[1]) != 1 || said[1][0] != "mine" {
+		t.Fatalf("job 0 was told %q, job 1 %q", said[0], said[1])
+	}
+}

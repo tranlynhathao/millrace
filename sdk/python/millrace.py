@@ -57,6 +57,7 @@ class Refused(Exception):
 
 _answer: Callable[[dict[str, Any]], None] | None = None  # set while a tool is served
 _job: int | None = None  # the place of the job serve() is running, when it has a batch
+_several = False  # a batch of several is running: what is said without a job is nobody's
 
 
 class Job:
@@ -80,8 +81,9 @@ class Job:
 
 
 def progress(percent: float) -> None:
-    """Says how far the current job is, in percent."""
-    if _answer is not None:
+    """Says how far the current job is, in percent. With a batch of several there
+    is no current job, and this says nothing: use the job's own progress."""
+    if _answer is not None and not _several:
         _answer(_about({"progress": percent}))
 
 
@@ -124,13 +126,14 @@ def _success(result: dict[str, Any] | None) -> dict[str, Any]:
 def _logged(place: int | None):
     """Sends what is printed to the log of the job at this place."""
     global _job
-    _job = place
+    before, _job = _job, place
     log = _Log()
     try:
         with contextlib.redirect_stdout(log), contextlib.redirect_stderr(log):
             yield
     finally:
         log.write("\n")  # a line not ended yet
+        _job = before
 
 
 def serve(function: Function) -> None:
@@ -173,11 +176,15 @@ def serve_batch(function: Callable[[list[Job]], list[Any]]) -> None:
 
     def answer(line: dict[str, Any]) -> dict[str, Any]:
         jobs = [Job(place, request) for place, request in enumerate(line["batch"])]
+        global _several
         if len(jobs) > 1:
+            _several = True
             try:
                 return {"results": run(jobs)}
             except Exception:
                 traceback.print_exc()
+            finally:
+                _several = False
         return {"results": [alone(job) for job in jobs]}
 
     _serve(answer)
