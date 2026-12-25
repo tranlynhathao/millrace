@@ -13,6 +13,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"time"
@@ -32,8 +33,11 @@ type Span struct {
 
 // Result is one measurement.
 type Result struct {
-	Tool string `json:"tool"`
-	Bulk int    `json:"bulk"`
+	Recorded time.Time `json:"recorded"`
+	// Cores of the machine that ran the service and this program.
+	Cores int    `json:"cores"`
+	Tool  string `json:"tool"`
+	Bulk  int    `json:"bulk"`
 	// BSeconds is B's job from submission to success, AheadOfB how many of A's
 	// jobs finished in that time, AllSeconds A's whole queue.
 	BSeconds   float64 `json:"b_seconds"`
@@ -81,7 +85,7 @@ func team(ctx context.Context, server, name string) (*client.Client, error) {
 }
 
 func measure(ctx context.Context, server string, bulk int, photos string) (Result, error) {
-	result := Result{Tool: "panorama", Bulk: bulk}
+	result := Result{Recorded: time.Now().UTC().Truncate(time.Second), Cores: runtime.NumCPU(), Tool: "panorama", Bulk: bulk}
 	clients, requests := [2]*client.Client{}, [2]client.Request{}
 	for i, name := range []string{"team-a", "team-b"} {
 		c, err := team(ctx, server, name)
