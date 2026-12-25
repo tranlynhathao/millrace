@@ -74,8 +74,31 @@ A tool whose manifest names `projects: [vision]` is seen and used by those proje
 
 ## Give it to an AI agent
 
-`millctl mcp` offers every tool of a server over the [Model Context Protocol](https://modelcontextprotocol.io). It runs
-beside the agent and can read and write in one folder only. For most agents this is the whole setup:
+The API itself speaks the [Model Context Protocol](https://modelcontextprotocol.io) over streamable HTTP at `/mcp`,
+with the same keys. For an agent that can send a header, this is the whole setup:
+
+```json
+{
+  "mcpServers": {
+    "millrace": {
+      "type": "http",
+      "url": "http://localhost:58080/mcp",
+      "headers": { "Authorization": "Bearer millrace-dev-key" }
+    }
+  }
+}
+```
+
+- The tool list follows the key: `submit` shows the project's tools and `upload`, `read` shows `job` and `jobs`.
+- A call reports progress while its job waits and runs. A call that is not done in time, or whose connection drops,
+  loses nothing: the job goes on, and `job` or `jobs` finds it. An `idempotency_key` makes a repeated call the same job.
+- Small files are written into the call as text or base64; larger ones go to the URLs that `upload` gives.
+- The server keeps no session, so any replica can answer. It is built with the official
+  [Go SDK](https://github.com/modelcontextprotocol/go-sdk) 1.9.1 and speaks its protocol revisions, the newest being
+  `2026-07-28`. It does not offer the Tasks extension (`io.modelcontextprotocol/tasks`): the SDK does not have it yet.
+
+For an agent that should work with files on its own machine, `millctl mcp` offers the same tools over standard input
+and output, and reads and writes in one folder only:
 
 ```json
 {
@@ -153,7 +176,7 @@ The [Record workflow](.github/workflows/record.yml) makes these numbers and the 
 |---|---|
 | `internal/store`, `internal/relay`, `internal/worker` | jobs and outbox, the relay, leases and retries |
 | `internal/tool`, `sdk/python` | `tool.yaml`, how a tool is run, the helper for tools in Python |
-| `internal/api`, `client`, `cmd/millctl` | the HTTP API, a Go client, the command line and the MCP server |
+| `internal/api`, `internal/access`, `client`, `cmd/millctl` | the HTTP API and `/mcp`, keys and limits, a Go client, the command line |
 | `tools` | the two tools |
 | `deploy` | Compose, the Helm chart, a kind cluster, alerts and their tests |
 | `test` | end-to-end tests and a load test |

@@ -6,6 +6,7 @@ package e2e
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -497,5 +498,53 @@ func TestWorkersScale(t *testing.T) {
 		if done := wait(ctx, t, job.ID); done.State != "succeeded" {
 			t.Fatalf("got %s (%s), want succeeded", done.State, done.Error)
 		}
+	}
+}
+
+type bearer struct{}
+
+func (bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+api.Key)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// An agent that reaches the API over HTTP sends its files in the call and gets
+// links to what was made.
+func TestAgentOverHTTP(t *testing.T) {
+	ctx := within(t, 3*time.Minute)
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil).Connect(ctx, &mcp.StreamableClientTransport{
+		Endpoint: api.Server + "/mcp", HTTPClient: &http.Client{Transport: bearer{}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	var files []any
+	for _, name := range []string{"img1.jpg", "img2.jpg"} {
+		b, err := os.ReadFile(photo("small", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, map[string]any{"base64": base64.StdEncoding.EncodeToString(b)})
+	}
+	got, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "panorama",
+		Arguments: map[string]any{"files": files, "mode": "crop", "wait_seconds": 150}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := got.Content[0].(*mcp.TextContent).Text
+	var made struct {
+		State   string
+		Outputs []client.Output
+	}
+	if err := json.Unmarshal([]byte(text), &made); err != nil || got.IsError || made.State != "succeeded" || len(made.Outputs) != 1 {
+		t.Fatalf("the agent got %s (%v)", text, err)
+	}
+	var picture bytes.Buffer
+	if err := api.Download(ctx, made.Outputs[0], &picture); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jpeg.Decode(&picture); err != nil {
+		t.Fatal(err)
 	}
 }

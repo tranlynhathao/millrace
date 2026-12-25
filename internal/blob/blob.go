@@ -4,9 +4,11 @@
 package blob
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"time"
 
@@ -114,6 +116,32 @@ func (s *Store) Download(ctx context.Context, key, path string) error {
 		return ErrNotFound
 	}
 	return err
+}
+
+// Put writes an object from memory.
+func (s *Store) Put(ctx context.Context, key string, content []byte) error {
+	_, err := s.client.PutObject(ctx, s.bucket, key, bytes.NewReader(content), int64(len(content)),
+		minio.PutObjectOptions{ContentType: "application/octet-stream"})
+	return err
+}
+
+// Read returns an object of at most most bytes.
+func (s *Store) Read(ctx context.Context, key string, most int64) ([]byte, error) {
+	o, err := s.client.GetObject(ctx, s.bucket, key, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	defer o.Close()
+	b, err := io.ReadAll(io.LimitReader(o, most+1))
+	switch {
+	case err != nil && minio.ToErrorResponse(err).StatusCode == 404:
+		return nil, ErrNotFound
+	case err != nil:
+		return nil, err
+	case int64(len(b)) > most:
+		return nil, fmt.Errorf("%s is larger than %d bytes", key, most)
+	}
+	return b, nil
 }
 
 // Upload writes a local file to an object.

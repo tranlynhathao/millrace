@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -22,20 +23,31 @@ import (
 	"github.com/tranlynhathao/millrace/internal/tool"
 )
 
-// files stands in for the object store: every object asked about exists.
-type files struct{}
+// files stands in for the object store: every object asked about exists, and
+// those put through the API are kept.
+type files struct{ kept sync.Map }
 
-func (files) link(key string) (*url.URL, error) {
+func (*files) link(key string) (*url.URL, error) {
 	return url.Parse("http://objects.invalid/" + key)
 }
-func (f files) PresignPut(_ context.Context, key string, _ time.Duration) (*url.URL, error) {
+func (f *files) PresignPut(_ context.Context, key string, _ time.Duration) (*url.URL, error) {
 	return f.link(key)
 }
-func (f files) PresignGet(_ context.Context, key string, _ time.Duration) (*url.URL, error) {
+func (f *files) PresignGet(_ context.Context, key string, _ time.Duration) (*url.URL, error) {
 	return f.link(key)
 }
-func (files) Size(context.Context, string) (int64, error) { return 100, nil }
-func (files) Ready(context.Context) error                 { return nil }
+func (*files) Size(context.Context, string) (int64, error) { return 100, nil }
+func (*files) Ready(context.Context) error                 { return nil }
+func (f *files) Put(_ context.Context, key string, b []byte) error {
+	f.kept.Store(key, b)
+	return nil
+}
+func (f *files) Read(_ context.Context, key string, _ int64) ([]byte, error) {
+	if b, ok := f.kept.Load(key); ok {
+		return b.([]byte), nil
+	}
+	return nil, errors.New("no such object")
+}
 
 type up struct{}
 
@@ -47,16 +59,19 @@ type server struct {
 	t     *testing.T
 	store *store.Store
 	url   string
+	files *files
+	api   *api.Server
 }
 
 func start(t *testing.T) *server {
 	st := storetest.Open(t)
-	srv := &api.Server{Store: st, Blob: files{}, Queue: up{}, Log: slog.New(slog.DiscardHandler),
+	kept := &files{}
+	srv := &api.Server{Store: st, Blob: kept, Queue: up{}, Log: slog.New(slog.DiscardHandler),
 		MaxAttempts: 3, MaxInputBytes: 1 << 20, UploadTTL: time.Minute, ResultTTL: time.Minute,
 		RatePerSecond: 1000, Burst: 1000, OperatorKey: operator}
 	h := httptest.NewServer(srv.Handler())
 	t.Cleanup(h.Close)
-	s := &server{t: t, store: st, url: h.URL}
+	s := &server{t: t, store: st, url: h.URL, files: kept, api: srv}
 	s.register("name: copy\nrevision: 1\ndescription: Copies a file.\ninputs: {description: A file., min: 1, max: 1, types: []}\nrun: {command: [cp]}\n")
 	return s
 }

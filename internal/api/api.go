@@ -35,6 +35,10 @@ type Blobs interface {
 	PresignPut(ctx context.Context, key string, ttl time.Duration) (*url.URL, error)
 	PresignGet(ctx context.Context, key string, ttl time.Duration) (*url.URL, error)
 	Size(ctx context.Context, key string) (int64, error)
+	// Put stores a file that came through the API, and Read returns one of at
+	// most the given size.
+	Put(ctx context.Context, key string, content []byte) error
+	Read(ctx context.Context, key string, most int64) ([]byte, error)
 	Ready(ctx context.Context) error
 }
 
@@ -57,13 +61,26 @@ type Server struct {
 	OperatorKey string
 
 	limiters sync.Map // key or project id -> *rate.Limiter
+
+	stopOnce, chanOnce sync.Once
+	stop               chan struct{}
 }
+
+func (s *Server) stopping() chan struct{} {
+	s.chanOnce.Do(func() { s.stop = make(chan struct{}) })
+	return s.stop
+}
+
+// Stop ends the waiting of calls that wait for their job, so that the server
+// can shut down.
+func (s *Server) Stop() { s.stopOnce.Do(func() { close(s.stopping()) }) }
 
 // Handler returns the routes with their middleware.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	mux.HandleFunc("GET /readyz", s.ready)
+	mux.Handle("/mcp", s.mcpHandler())
 	mux.Handle("GET /v1/me", s.authed("", s.me))
 	mux.Handle("GET /v1/tools", s.authed("", s.listTools))
 	mux.Handle("GET /v1/tools/{name}", s.authed("", s.getTool))
@@ -90,7 +107,9 @@ func (s *Server) observe(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		rec := &recorder{ResponseWriter: w, code: http.StatusOK}
-		r.Body = http.MaxBytesReader(rec, r.Body, maxBody)
+		if r.URL.Path != "/mcp" { // which bounds its own, larger, requests
+			r.Body = http.MaxBytesReader(rec, r.Body, maxBody)
+		}
 		requestID := r.Header.Get("X-Request-Id")
 		if requestID == "" {
 			requestID = uuid.NewString()

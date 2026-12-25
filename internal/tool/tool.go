@@ -107,7 +107,9 @@ var (
 	paramName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 	fileName  = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,79}$`)
 	// reserved names mean something else in a command or to a client.
-	reserved = []string{"inputs", "out", "files", "folder"}
+	reserved = []string{"inputs", "out", "files", "folder", "wait_seconds", "idempotency_key"}
+	// The agent's server has tools of these names itself.
+	reservedTools = []string{"upload", "job", "jobs"}
 )
 
 // Load reads a manifest file.
@@ -143,6 +145,8 @@ func (t *Tool) check() error {
 	switch {
 	case !toolName.MatchString(t.Name):
 		return fmt.Errorf("name %q must match %s", t.Name, toolName)
+	case slices.Contains(reservedTools, t.Name):
+		return fmt.Errorf("name %q is taken by the service", t.Name)
 	case t.Revision < 1:
 		return errors.New("revision starts at 1")
 	case t.Description == "":
