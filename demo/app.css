@@ -507,6 +507,60 @@ select {
   font-size: 0.9375rem;
 }
 
+.sandbox {
+  margin-top: 2.5rem;
+  padding: clamp(1rem, 2.5vw, 1.75rem);
+  border-radius: 10px;
+  background: var(--panel);
+}
+.sandbox > p {
+  max-width: 70ch;
+  margin-top: 0.5rem;
+  color: var(--muted);
+}
+.sandbox .sides {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1.5rem;
+  margin-top: 1.25rem;
+}
+.sandbox figure {
+  margin: 0;
+  min-width: 0;
+}
+.sandbox figcaption,
+.sandbox h3 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.sandbox pre {
+  margin-top: 0.5rem;
+  padding: 0.75rem 1rem;
+  max-height: 26rem;
+  overflow: auto;
+  border: 2px solid var(--control);
+  border-radius: 8px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.sandbox ul,
+#report {
+  margin: 0.5rem 0 1.25rem;
+  list-style: none;
+  padding: 0;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 0.875rem;
+}
+.sandbox li + li {
+  margin-top: 0.35rem;
+}
+@media (max-width: 46rem) {
+  .sandbox .sides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .approval {
   margin-top: 2.5rem;
   padding: clamp(1rem, 2.5vw, 1.75rem);
