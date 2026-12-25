@@ -223,9 +223,10 @@ func TestScopesExpiryAndRevocation(t *testing.T) {
 	s.want(http.StatusForbidden, nil, reader.Secret, "GET", "/v1/keys", "")
 	s.want(http.StatusForbidden, nil, submitter.Secret, "POST", "/v1/keys", full)
 
-	short := s.key("alpha", `{"name":"brief","scopes":["read"],"expires_in":"200ms"}`)
+	short := s.key("alpha", `{"name":"brief","scopes":["read"],"expires_in":"1h"}`)
 	s.want(http.StatusOK, nil, short.Secret, "GET", "/v1/jobs", "")
-	time.Sleep(400 * time.Millisecond)
+	// Its hour passes: moved in the database, so that a slow machine changes nothing.
+	s.exec("UPDATE api_keys SET expires_at = now() - interval '1 second' WHERE id = $1", short.Key.ID)
 	s.want(http.StatusUnauthorized, nil, short.Secret, "GET", "/v1/jobs", "")
 
 	s.want(http.StatusNoContent, nil, owner.Secret, "DELETE", "/v1/keys/"+reader.Key.ID.String(), "")
