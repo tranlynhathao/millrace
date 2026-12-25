@@ -1,0 +1,20 @@
+{
+  "cores": 4,
+  "rates": [
+    {
+      "offered_per_second": 5,
+      "jobs": 150,
+      "p50_ms": 39.545,
+      "p99_ms": 52.157669999999996,
+      "max_ms": 55.64,
+      "transactions_per_job": 7.1
+    }
+  ],
+  "burst": [
+    {
+      "jobs": 3000,
+      "seconds": 33.229507,
+      "per_second": 90.28120700075388
+    }
+  ]
+}

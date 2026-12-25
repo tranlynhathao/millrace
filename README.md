@@ -203,6 +203,14 @@ after 51.9 to 52.5 s, in turns after 0.9 to 1.2 s; A's last job was done at the 
 (8.1 s against 6.2 s). Fifteen more runs of each, alternated on three other machines, gave medians of 6.8 against 7.1 s,
 0.51 against 0.53 s and 4.8 against 4.7 s (now against before turns): no direction, so that gap was noise.
 
+**Batches.** `embed`, one worker on the CPU, a text of 89 words, by the most jobs a call takes. A lone job pays the
+20 ms the worker waits for company; past 8 jobs a call nothing more was gained here.
+
+| Jobs a call, at most | 1 | 2 | 4 | 8 | 16 | 32 |
+|---|---|---|---|---|---|---|
+| Jobs a second, 3000 waiting | 57, 58 | 71 | 88 | 90 | 90, 92 | 86 |
+| A lone job, median | 20 ms | 41 ms | 38 ms | 40 ms | 40, 41 ms | 41 ms |
+
 The raw results are in [`test/load/results`](test/load/results); `gh workflow run measure.yml -f baseline=<commit>`
 repeats the measurements.
 
