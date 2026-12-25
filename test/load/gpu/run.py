@@ -18,6 +18,7 @@ import sys
 import sysconfig
 import tarfile
 import time
+import urllib.error
 import urllib.request
 
 RELEASE = "0.4.0"
@@ -35,8 +36,15 @@ def sh(command, **kw):
 
 
 def get(url, headers=None):
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=300) as r:
-        return r.read()
+    """Downloads, trying again: hosts shared by many users are often told to wait."""
+    for attempt in range(6):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=300) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or attempt == 5:
+                raise
+            time.sleep(5 * 2**attempt)
 
 
 def image(name, wanted, into):
@@ -94,7 +102,7 @@ def start(name, command, env=None):
 def wait_for(url):
     for _ in range(200):
         try:
-            get(url)
+            urllib.request.urlopen(url, timeout=5).close()
             return
         except urllib.error.HTTPError:
             return
