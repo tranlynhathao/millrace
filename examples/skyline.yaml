@@ -1,0 +1,17 @@
+# A wide view from five photos: two overlapping halves are stitched side by
+# side, then into one picture: millctl pipeline apply examples/skyline.yaml
+name: skyline
+revision: 1
+description: Stitches two overlapping halves of a wide view, then the halves into one picture.
+inputs:
+  description: Five photos from left to right, taken from one spot.
+  min: 5
+  max: 5
+  types: [image/jpeg]
+params:
+  corners: { enum: [crop, fill], default: crop, description: What to do with the empty corners of the last picture. }
+steps:
+  - { id: left, tool: panorama, inputs: [$inputs.0, $inputs.1, $inputs.2], params: { mode: crop } }
+  - { id: right, tool: panorama, inputs: [$inputs.2, $inputs.3, $inputs.4], params: { mode: crop } }
+  - { id: whole, tool: panorama, inputs: [left/panorama.jpg, right/panorama.jpg], params: { mode: $params.corners } }
+outputs: [left/panorama.jpg, right/panorama.jpg, whole/panorama.jpg]

@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="app.css">
     <script type="module" src="app.js"></script>
     <script type="module" src="scene.js"></script>
+    <script type="module" src="pipeline.js"></script>
   </head>
   <body>
     <header>
@@ -59,6 +60,40 @@
           <img id="panorama" alt="">
           <figcaption><span class="photos" id="photos"></span><span id="caption"></span></figcaption>
         </figure>
+      </section>
+
+      <section class="pipeline" aria-labelledby="steps">
+        <h2 id="steps">Three steps, one file, and nothing done twice</h2>
+        <p>
+          A pipeline names which tool takes which result. The two halves are stitched side by side, then into one
+          picture. A step that has seen the same input before is not run again.
+        </p>
+        <div class="runs" role="group" aria-label="Runs of the pipeline">
+          <button type="button" data-try="0">First run</button>
+          <button type="button" data-try="1">Asked again</button>
+          <button type="button" data-try="2">Another last step</button>
+        </div>
+        <div class="halves">
+          <figure data-step="left">
+            <span class="photos"><img src="runs/photo-7.jpg" alt=""><img src="runs/photo-8.jpg" alt=""><img src="runs/photo-9.jpg" alt=""></span>
+            <svg class="into" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17M6 14l6 6 6-6" /></svg>
+            <img class="made" src="runs/pipeline-left.jpg" alt="The left half of Old Québec seen across the river, stitched from three photos">
+            <figcaption><b>left</b> <span></span></figcaption>
+          </figure>
+          <figure data-step="right">
+            <span class="photos"><img src="runs/photo-9.jpg" alt=""><img src="runs/photo-3.jpg" alt=""><img src="runs/photo-4.jpg" alt=""></span>
+            <svg class="into" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17M6 14l6 6 6-6" /></svg>
+            <img class="made" src="runs/pipeline-right.jpg" alt="The right half of Old Québec seen across the river, stitched from three photos">
+            <figcaption><b>right</b> <span></span></figcaption>
+          </figure>
+        </div>
+        <figure data-step="whole">
+          <svg class="into" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v17M6 14l6 6 6-6" /></svg>
+          <img class="made" id="whole" src="runs/pipeline-crop.jpg" alt="The whole of Old Québec in one wide picture">
+          <figcaption><b>whole</b> <span></span></figcaption>
+        </figure>
+        <p id="took" role="status"></p>
+        <p id="recorded"></p>
       </section>
 
       <section class="tool" aria-labelledby="any">

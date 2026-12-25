@@ -9,7 +9,7 @@ inputs:
   max: 4
   types: [image/jpeg, image/png]
 params:
-  points: { type: integer, minimum: 1000, maximum: 2000000, default: 200000, description: Points of the 3D model. }
+  points: { type: integer, minimum: 1000, maximum: 1000000, default: 200000, description: Points of the 3D model. }
 steps:
   - { id: left, tool: panorama, inputs: [$inputs.0, $inputs.1], params: { mode: crop } }
   - { id: right, tool: panorama, inputs: [$inputs.2, $inputs.3], params: { mode: crop } }

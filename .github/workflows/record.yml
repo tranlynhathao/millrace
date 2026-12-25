@@ -17,6 +17,8 @@ jobs:
         with: { go-version-file: go.mod }
       - run: make up
         env: { LEASE: 10s, WORKERS: "3" }
+      # First, while no result of these photos is in the cache.
+      - run: go run ./demo/record -out runs pipeline
       # A recording that does not show its failure clearly is refused, and made again.
       - run: |
           for scenario in worker queue; do

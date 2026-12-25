@@ -5,6 +5,7 @@
 //	go run ./demo/record -out demo/runs queue    # stop the queue for ten seconds
 //	go run ./demo/record -out demo/runs burst    # in the kind cluster: many jobs at once
 //	go run ./demo/record -out demo/runs scene    # start the tool that rebuilds a room in 3D, and use it
+//	go run ./demo/record -out demo/runs pipeline # run examples/skyline.yaml, on a fresh stack
 //
 // Nothing in a recording is made up: times come from the service's own logs
 // and database, and from Docker or Kubernetes.
@@ -149,9 +150,15 @@ func main() {
 		}
 		return
 	}
+	if name == "pipeline" {
+		if err := recordPipeline(ctx, *photos, *out); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	s, ok := scenarios[name]
 	if !ok {
-		log.Fatalf("name a scenario: worker, queue, burst or scene")
+		log.Fatalf("name a scenario: worker, queue, burst, scene or pipeline")
 	}
 	if err := record(ctx, name, s, *photos, *out); err != nil {
 		log.Fatal(err)
