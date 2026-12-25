@@ -30,6 +30,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// What is measured: the tool, and the file each job brings, if it takes one.
+var tool, body string
+
 var (
 	server = env("MILLRACE_SERVER", "http://localhost:58080")
 	key    = env("MILLRACE_KEY", "millrace-dev-key")
@@ -80,12 +83,21 @@ func main() {
 	resume := flag.String("resume", "", "command that starts them again")
 	traces := flag.String("traces", "", "address of Jaeger, to say where the time goes")
 	out := flag.String("out", "", "file to write the result to")
+	flag.StringVar(&tool, "tool", "noop", "the tool to measure")
+	input := flag.String("input", "", "a file every job brings")
 	flag.Parse()
 	ctx := context.Background()
 	db, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		log.Fatal(err)
 	}
+	inputs := []string{}
+	if *input != "" {
+		inputs = append(inputs, upload(*input))
+	}
+	b, err := json.Marshal(map[string]any{"tool": tool, "inputs": inputs})
+	must(err)
+	body = string(b)
 	result := Result{Cores: runtime.NumCPU()}
 	for _, field := range strings.Split(*rates, ",") {
 		if field == "" {
@@ -115,7 +127,7 @@ func main() {
 		finished(ctx, db, since)
 		b := Burst{Jobs: *burst}
 		must(db.QueryRow(ctx, `SELECT extract(epoch FROM max(finished_at) - min(started_at))::float8
-			FROM jobs WHERE tool = 'noop' AND created_at >= $1`, since).Scan(&b.Seconds))
+			FROM jobs WHERE tool = $2 AND created_at >= $1`, since, tool).Scan(&b.Seconds))
 		b.PerSecond = float64(b.Jobs) / b.Seconds
 		result.Burst = append(result.Burst, b)
 		log.Printf("%+v", b)
@@ -149,13 +161,13 @@ func steady(ctx context.Context, db *pgx.Conn, rate float64, span time.Duration)
 	must(db.QueryRow(ctx, `SELECT count(*), percentile_cont(0.5) WITHIN GROUP (ORDER BY ms),
 			percentile_cont(0.99) WITHIN GROUP (ORDER BY ms), max(ms)
 		FROM (SELECT extract(epoch FROM finished_at - created_at)::float8 * 1000 AS ms
-			FROM jobs WHERE tool = 'noop' AND created_at >= $1) t`, since).Scan(&r.Jobs, &r.P50, &r.P99, &r.Max))
+			FROM jobs WHERE tool = $2 AND created_at >= $1) t`, since, tool).Scan(&r.Jobs, &r.P50, &r.P99, &r.Max))
 	r.Transactions = float64(committed(ctx, db)-commits) / float64(r.Jobs)
 	return r
 }
 
 func submit() {
-	request, err := http.NewRequest(http.MethodPost, server+"/v1/jobs", strings.NewReader(`{"tool":"noop","inputs":[]}`))
+	request, err := http.NewRequest(http.MethodPost, server+"/v1/jobs", strings.NewReader(body))
 	must(err)
 	request.Header.Set("Authorization", "Bearer "+key)
 	request.Header.Set("Content-Type", "application/json")
@@ -168,6 +180,35 @@ func submit() {
 	}
 }
 
+// upload stores a file and returns the key jobs name it by.
+func upload(path string) string {
+	data, err := os.ReadFile(path)
+	must(err)
+	request, err := http.NewRequest(http.MethodPost, server+"/v1/uploads", strings.NewReader(`{"count":1}`))
+	must(err)
+	request.Header.Set("Authorization", "Bearer "+key)
+	request.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(request)
+	must(err)
+	defer response.Body.Close()
+	var made struct {
+		Uploads []struct{ Key, Method, URL string }
+	}
+	must(json.NewDecoder(response.Body).Decode(&made))
+	if len(made.Uploads) != 1 {
+		log.Fatalf("uploads: %d", response.StatusCode)
+	}
+	put, err := http.NewRequest(made.Uploads[0].Method, made.Uploads[0].URL, strings.NewReader(string(data)))
+	must(err)
+	stored, err := client.Do(put)
+	must(err)
+	stored.Body.Close()
+	if stored.StatusCode != http.StatusOK {
+		log.Fatalf("upload: %d", stored.StatusCode)
+	}
+	return made.Uploads[0].Key
+}
+
 // finished waits until no job made since then is waiting or running, and fails
 // if one of them did not succeed.
 func finished(ctx context.Context, db *pgx.Conn, since time.Time) {
@@ -176,7 +217,7 @@ func finished(ctx context.Context, db *pgx.Conn, since time.Time) {
 		var open, other int
 		must(db.QueryRow(ctx, `SELECT count(*) FILTER (WHERE state IN ('queued', 'running')),
 				count(*) FILTER (WHERE state NOT IN ('queued', 'running', 'succeeded'))
-			FROM jobs WHERE tool = 'noop' AND created_at >= $1`, since).Scan(&open, &other))
+			FROM jobs WHERE tool = $2 AND created_at >= $1`, since, tool).Scan(&open, &other))
 		if other > 0 {
 			log.Fatalf("%d jobs did not succeed", other)
 		}

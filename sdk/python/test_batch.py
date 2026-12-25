@@ -47,6 +47,15 @@ class BatchTest(unittest.TestCase):
         said, _ = self.ask("a")
         self.assertIn({"job": 0, "progress": 50}, said)
 
+    def test_without_batch_in_the_manifest_a_job_is_a_line(self):
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder, "main.py")
+            program.write_text(TOOL.format(sdk=str(Path(__file__).parent)))
+            job = {"params": {"word": "a"}, "inputs": [], "out": folder}
+            done = subprocess.run([sys.executable, str(program)], input=json.dumps(job) + "\n",
+                                  capture_output=True, text=True, timeout=30, check=True)
+        self.assertEqual(json.loads(done.stdout.splitlines()[-1]), {"result": {"together": 1}})
+
     def test_a_batch_that_raises_is_tried_one_by_one(self):
         said, results = self.ask("a", "break", "c")
         self.assertEqual([("result" in r) for r in results], [True, False, True])

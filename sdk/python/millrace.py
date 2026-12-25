@@ -175,6 +175,8 @@ def serve_batch(function: Callable[[list[Job]], list[Any]]) -> None:
             return _failure(e)
 
     def answer(line: dict[str, Any]) -> dict[str, Any]:
+        if "batch" not in line:  # a manifest without batch: one job a line
+            return alone(Job(0, line))
         jobs = [Job(place, request) for place, request in enumerate(line["batch"])]
         global _several
         if len(jobs) > 1:

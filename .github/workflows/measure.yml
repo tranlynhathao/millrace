@@ -68,3 +68,32 @@ jobs:
         env: { WORKERS: "3", RATE_PER_SECOND: "1000" }
       - uses: actions/upload-artifact@v7
         with: { name: six, path: runs/six }
+
+  # Jobs a second and the time a lone job takes, for each size of batch of the
+  # embed tool: one worker, the model on the CPU.
+  batch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: |
+          test -d tools/embed || exit 0
+          mkdir -p runs/batch
+          cp tools/embed/tool.yaml manifest
+          for max in 1 2 4 8 16 32 1 16; do
+            cp manifest tools/embed/tool.yaml
+            if test $max = 1; then sed -i '/batch:/d' tools/embed/tool.yaml
+            else sed -i "s/max: 16, wait/max: $max, wait/" tools/embed/tool.yaml; fi
+            docker compose -f deploy/compose/compose.yaml up --build --detach --wait postgres nats s3 api embed
+            n=1; test -e runs/batch/max-$max-1.json && n=2
+            go run ./test/load/overhead -tool embed -input test/load/batch/text.txt -rates 5 -for 30s -burst 3000 \
+              -pause "docker compose -f deploy/compose/compose.yaml stop embed" \
+              -resume "docker compose -f deploy/compose/compose.yaml start embed" \
+              -out "runs/batch/max-$max-$n.json"
+            docker compose -f deploy/compose/compose.yaml down --volumes
+          done
+        env: { RATE_PER_SECOND: "10000" }
+      - uses: actions/upload-artifact@v7
+        with: { name: batch, path: runs/batch }
