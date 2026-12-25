@@ -1,0 +1,45 @@
+{
+  "cores": 4,
+  "stages": [
+    {
+      "name": "request",
+      "p50_ms": 2.009581
+    },
+    {
+      "name": "until the relay takes it",
+      "p50_ms": 0.284758
+    },
+    {
+      "name": "publish",
+      "p50_ms": 0.217428
+    },
+    {
+      "name": "queue and claim",
+      "p50_ms": 1.63912
+    },
+    {
+      "name": "log and download",
+      "p50_ms": 0.86028
+    },
+    {
+      "name": "until the tool starts",
+      "p50_ms": 0.018558
+    },
+    {
+      "name": "tool",
+      "p50_ms": 0.908829
+    },
+    {
+      "name": "upload",
+      "p50_ms": 0.002093
+    },
+    {
+      "name": "record the result",
+      "p50_ms": 1.440785
+    },
+    {
+      "name": "all",
+      "p50_ms": 7.476657
+    }
+  ]
+}

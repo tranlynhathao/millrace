@@ -1,0 +1,36 @@
+{
+  "cores": 4,
+  "rates": [
+    {
+      "offered_per_second": 20,
+      "jobs": 600,
+      "p50_ms": 4.5649999999999995,
+      "p99_ms": 7.717879999999999,
+      "max_ms": 12.286999999999999,
+      "transactions_per_job": 8.091666666666667
+    },
+    {
+      "offered_per_second": 100,
+      "jobs": 3000,
+      "p50_ms": 3.8040000000000003,
+      "p99_ms": 4.979649999999984,
+      "max_ms": 20.212,
+      "transactions_per_job": 7.945666666666667
+    },
+    {
+      "offered_per_second": 200,
+      "jobs": 6000,
+      "p50_ms": 4.19,
+      "p99_ms": 8.099070000000001,
+      "max_ms": 75.839,
+      "transactions_per_job": 7.946666666666666
+    }
+  ],
+  "burst": [
+    {
+      "jobs": 5000,
+      "seconds": 7.234533,
+      "per_second": 691.1296140331381
+    }
+  ]
+}
