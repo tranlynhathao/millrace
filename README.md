@@ -200,8 +200,8 @@ which a queue of 5000 such jobs was drained (170 to 690 jobs/s) swung too much b
 after 51.9 to 52.5 s, in turns after 0.9 to 1.2 s; A's last job was done at the same time either way.
 
 **At 6 jobs a second**, near what three `panorama` workers can do, one machine had measured the code with turns slower
-(8.1 s against 6.2 s). Five more runs of each, alternated on a third machine, gave a median of 6.8 s against 7.1 s for
-the code before turns, with overlapping ranges: the difference was noise.
+(8.1 s against 6.2 s). Fifteen more runs of each, alternated on three other machines, gave medians of 6.8 against 7.1 s,
+0.51 against 0.53 s and 4.8 against 4.7 s (now against before turns): no direction, so that gap was noise.
 
 The raw results are in [`test/load/results`](test/load/results); `gh workflow run measure.yml -f baseline=<commit>`
 repeats the measurements.
