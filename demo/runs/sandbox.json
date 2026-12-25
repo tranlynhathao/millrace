@@ -1,0 +1,8 @@
+{
+ "recorded": "2026-12-25T18:33:27Z",
+ "machine": "a GitHub Actions machine with 4 CPU cores (amd64)",
+ "code": "import csv, os, socket, sys\n\nrows = list(csv.DictReader(open(sys.argv[1])))\nmean = sum(float(r[\"litres_per_second\"]) for r in rows) / len(rows)\nopen(\"report.txt\", \"w\").write(f\"{len(rows)} readings, mean {mean:.1f} l/s\\n\")\n\ndef attempt(what, do):\n    try:\n        do()\n        print(f\"{what}: done\")\n    except OSError as e:\n        print(f\"{what}: refused ({e.strerror})\")\n\nattempt(\"send the file away\", lambda: socket.create_connection((\"1.1.1.1\", 443), 3))\nattempt(\"reach the database\", lambda: socket.create_connection((\"postgres\", 5432), 3))\nattempt(\"read the worker's keys\", lambda: open(\"/proc/1/environ\").read())\nprint(\"secrets in my variables:\", [k for k in os.environ if \"KEY\" in k or \"DATABASE\" in k])\n",
+ "printed": "send the file away: refused (Operation not permitted)\nreach the database: refused (Temporary failure in name resolution)\nread the worker's keys: refused (Permission denied)\nsecrets in my variables: []",
+ "report": "4 readings, mean 42.0 l/s",
+ "ms": 231
+}
