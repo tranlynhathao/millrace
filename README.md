@@ -36,7 +36,7 @@ cached it took about two and a half minutes (2 min 21 s and 2 min 36 s on two ru
 
 ```sh
 git clone --recurse-submodules https://github.com/tranlynhathao/millrace && cd millrace
-make up           # Postgres, NATS, object storage, the API and the five tools below
+make up           # Postgres, NATS, object storage, the API and the six tools below
 open http://localhost:58080   # the console; its key is millrace-dev-key
 make e2e          # use the tools, refuse bad jobs, kill a worker, stop the queue
 go install ./cmd/millctl && export MILLRACE_KEY=millrace-dev-key
@@ -50,6 +50,7 @@ millctl run panorama -mode crop left.jpg right.jpg   # writes panorama.jpg; the 
 | [`transcribe`](tools/transcribe) | writes down what a recording says, with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and Whisper tiny (both MIT) | a command for each job |
 | [`pdf-text`](tools/pdf-text) | takes the text out of a PDF with [pypdfium2](https://github.com/pypdfium2-team/pypdfium2) (Apache 2.0 or BSD); no text recognition | stays running |
 | [`embed`](tools/embed) | turns a short text into a vector with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) (Apache 2.0) on ONNX Runtime (MIT), CPU | stays running, up to 16 jobs a call |
+| [`run-python`](tools/run-python) | runs a piece of Python an agent sends, over files it gives, and returns what it wrote | a command for each job |
 
 `make monitoring` adds dashboards on port 53000 and traces on 53001. `make kind` installs the Helm chart in a local
 cluster, where KEDA adds workers as the queue grows. `make help` lists the rest.
@@ -118,6 +119,18 @@ millctl webhook create https://example.com/hooks -events job.failed,run.succeede
 A webhook delivery is written in the transaction that ends the job or run, signed with
 `Millrace-Signature: t=<unix>,v1=<HMAC-SHA256 of "t.body">` (`client.VerifyWebhook` checks it), and retried for up to
 five hours. The server dials only public addresses, after resolving the name; `WEBHOOK_ALLOW` opens your own ranges.
+
+## What a tool may do
+
+Every job runs in a sandbox of its own, strict unless the manifest asks for more: no network; nothing to read but the
+system, the tool's folder and the job's files; 1 GiB of memory, 2 processors, 16 processes and 256 MiB written
+(`sandbox: {network, memory, cpus, processes, disk, read}`). A program that goes past a limit is ended, with everything
+it started, and the job fails with `out_of_memory`, `too_many_processes` or `disk_limit`. The worker does this with
+Landlock, seccomp and rlimits, inside an unprivileged container, and **needs Linux 6.12 or newer**: elsewhere it refuses
+to start unless `SANDBOX=off` says to run tools unprotected. [The tests](internal/tool/sandbox_linux_test.go) try to
+read the worker's keys and other jobs' files, connect out, signal the worker, fork without end, fill memory and disk
+and outlive the job. It shares the host's kernel, so it is not the wall a virtual machine is. A tool with a GPU can
+also read `/proc` and `/sys` and is bounded in memory only by watching.
 
 ## Give it to an AI agent
 
