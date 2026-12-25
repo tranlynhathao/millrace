@@ -37,17 +37,7 @@ func TestGPU(t *testing.T) {
 		kubectl("patch", "node", "millrace-control-plane", "--subresource=status", "--type=json", "-p",
 			`[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"`+gpus+`"}]`)
 	}
-	announce("0")
-	t.Cleanup(func() {
-		_ = exec.CommandContext(context.Background(), "kubectl", "--context", "kind-millrace", "patch", "node",
-			"millrace-control-plane", "--subresource=status", "--type=json", "-p",
-			`[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"1"}]`).Run()
-	})
-
-	job, err := api.Submit(ctx, uuid.NewString(), client.Request{Tool: "gpu-trial"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	var job client.Job
 	waiting := func() string {
 		t.Helper()
 		request, _ := http.NewRequestWithContext(ctx, http.MethodGet, api.Server+"/v1/jobs/"+job.ID, nil)
@@ -73,10 +63,26 @@ func TestGPU(t *testing.T) {
 		for !done() {
 			select {
 			case <-ctx.Done():
-				t.Fatalf("still not: %s; pods: %s", what, kubectl("get", "pods", "-o", "wide"))
+				// The test's time is up, so this look has its own.
+				out, _ := exec.Command("kubectl", "--context", "kind-millrace", "get", "pods", "-o", "wide").CombinedOutput()
+				t.Fatalf("still not: %s; pods:\n%s", what, out)
 			case <-time.After(2 * time.Second):
 			}
 		}
+	}
+	// A worker that is up keeps the GPU it was given, and would take the job.
+	until("no worker is up while there is no work", func() bool { return pods("{.items[*].metadata.name}") == "" })
+	announce("0")
+	t.Cleanup(func() {
+		_ = exec.CommandContext(context.Background(), "kubectl", "--context", "kind-millrace", "patch", "node",
+			"millrace-control-plane", "--subresource=status", "--type=json", "-p",
+			`[{"op":"add","path":"/status/capacity/nvidia.com~1gpu","value":"1"}]`).Run()
+	})
+
+	var err error
+	job, err = api.Submit(ctx, uuid.NewString(), client.Request{Tool: "gpu-trial"})
+	if err != nil {
+		t.Fatal(err)
 	}
 	until("a worker waits for a GPU", func() bool { return pods("{.items[*].status.phase}") == "Pending" })
 	until("the job says what it waits for", func() bool {
