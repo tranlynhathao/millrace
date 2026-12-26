@@ -41,6 +41,10 @@ type Spec struct {
 	// Cache lets an earlier result of the same work stand in for this one. The
 	// steps of a pipeline do so unless they say otherwise.
 	Cache bool `json:"cache,omitempty"`
+	// Workspace names a folder of the project that the job starts with and, if
+	// it succeeds, leaves for the next job that names it. One job of a workspace
+	// runs at a time, in the order they were accepted.
+	Workspace string `json:"workspace,omitempty"`
 }
 
 // CheckOwner makes sure every input is an upload under the caller's own prefix.

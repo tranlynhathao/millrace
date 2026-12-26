@@ -34,6 +34,7 @@ import (
 	"github.com/tranlynhathao/millrace/internal/queue"
 	"github.com/tranlynhathao/millrace/internal/store"
 	"github.com/tranlynhathao/millrace/internal/tool"
+	"github.com/tranlynhathao/millrace/internal/workspace"
 )
 
 // Worker is one worker process.
@@ -180,6 +181,9 @@ type attempt struct {
 	done    store.Done
 	ready   bool // the result is there without a run
 	err     error
+
+	saved    *store.SavedWorkspace // of a job that names a workspace
+	previous string                // the object its workspace was restored from
 }
 
 // handle claims a job for a message and runs it. A tool that takes batches
@@ -295,8 +299,8 @@ func (w *Worker) close(a *attempt) {
 func (w *Worker) work(ctx context.Context, runner tool.Runner, attempts []*attempt) {
 	defer func() {
 		for _, a := range attempts {
-			os.RemoveAll(a.dir)
-			os.RemoveAll(a.results)
+			_ = workspace.Remove(a.dir)
+			_ = workspace.Remove(a.results)
 			obs.WorkerBusy.WithLabelValues(w.Tool.Name).Dec()
 		}
 	}()
@@ -365,6 +369,9 @@ func (w *Worker) finish(ctx context.Context, a *attempt) {
 		last = out.take()
 	}
 	failure = nil
+	if a.saved != nil && (a.lost.Load() || ctx.Err() != nil || runErr != nil) {
+		w.discard(finish, a.saved.Object)
+	}
 	switch {
 	case a.lost.Load():
 		log.Warn("lease lost: the job is no longer this worker's")
@@ -377,12 +384,43 @@ func (w *Worker) finish(ctx context.Context, a *attempt) {
 		log.Info("handed back unfinished")
 		count("released")
 	case runErr == nil:
-		done.Last = last
+		done.Last, done.Workspace = last, a.saved
 		ok, err := w.Store.Succeed(finish, job.ID, job.Epoch, done)
-		if err != nil { // a log that cannot be written does not fail its job
+		if err != nil && !errors.Is(err, store.ErrWorkspaceMoved) && !errors.Is(err, store.ErrWorkspaceFull) {
+			// A log that cannot be written does not fail its job.
 			log.Warn("record success with its log", "err", err)
 			done.Last = nil
 			ok, err = w.Store.Succeed(finish, job.ID, job.Epoch, done)
+		}
+		switch {
+		case errors.Is(err, store.ErrWorkspaceMoved):
+			// What it made is from files that are not the newest: run it again.
+			w.discard(finish, a.saved.Object)
+			if ok, err := w.Store.Release(finish, job.ID, job.Epoch); err != nil || !ok {
+				log.Warn("release", "err", err, "released", ok)
+			}
+			log.Warn("the workspace changed meanwhile: handed back")
+			_ = msg.NakWithDelay(time.Second)
+			count("released")
+			return
+		case errors.Is(err, store.ErrWorkspaceFull):
+			w.discard(finish, a.saved.Object)
+			if _, ok, err := w.Store.Fail(finish, job.ID, job.Epoch, true, "workspace_full", store.ErrWorkspaceFull.Error(), 0); err != nil || !ok {
+				log.Error("record failure", "err", err, "recorded", ok)
+				_ = msg.NakWithDelay(5 * time.Second)
+				return
+			}
+			_ = msg.Ack()
+			count("failed")
+			return
+		}
+		if err == nil && a.saved != nil {
+			var now store.Workspace
+			var look error
+			if !ok {
+				now, look = w.Store.GetWorkspace(finish, job.Project, a.saved.Name)
+			}
+			w.discard(finish, useless(ok, now, look, a.previous, a.saved.Object))
 		}
 		if err != nil {
 			log.Error("record success", "err", err)
@@ -515,6 +553,13 @@ func (w *Worker) prepare(a *attempt) error {
 	if err != nil {
 		return err
 	}
+	if job.Workspace != "" {
+		// What the job makes depends on what the workspace holds: it is run.
+		restoreCtx, done := w.stage(a.run, "restore", a.took)
+		err := w.restore(restoreCtx, a)
+		done(err)
+		return err
+	}
 
 	key, err := w.cacheKey(params, a.request.Inputs)
 	if err != nil {
@@ -606,6 +651,9 @@ func (w *Worker) upload(a *attempt) error {
 		}
 		return nil
 	})
+	if err == nil && a.saved != nil {
+		err = w.keep(uploadCtx, a)
+	}
 	done(err)
 	if err != nil {
 		return err

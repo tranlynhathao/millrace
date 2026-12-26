@@ -1,0 +1,61 @@
+{
+ "machine": "4 CPU cores, linux/amd64",
+ "measured": "2026-12-26T02:16:32Z",
+ "results": [
+  {
+   "files": 50,
+   "mib": 1,
+   "how": "tar.gz",
+   "first_save_ms": 9,
+   "save_after_one_change_ms": 10,
+   "restore_ms": 8,
+   "bytes_stored_by_a_save": 532794
+  },
+  {
+   "files": 50,
+   "mib": 1,
+   "how": "carryon",
+   "first_save_ms": 141,
+   "save_after_one_change_ms": 157,
+   "restore_ms": 188,
+   "carryon_said": "50 files, 1 read, 4.1 kB sent, 0.05 s"
+  },
+  {
+   "files": 500,
+   "mib": 16,
+   "how": "tar.gz",
+   "first_save_ms": 112,
+   "save_after_one_change_ms": 111,
+   "restore_ms": 76,
+   "bytes_stored_by_a_save": 8749140
+  },
+  {
+   "files": 500,
+   "mib": 16,
+   "how": "carryon",
+   "first_save_ms": 160,
+   "save_after_one_change_ms": 157,
+   "restore_ms": 212,
+   "carryon_said": "500 files, 1 read, 4.1 kB sent, 0.06 s"
+  },
+  {
+   "files": 2000,
+   "mib": 60,
+   "how": "tar.gz",
+   "first_save_ms": 353,
+   "save_after_one_change_ms": 349,
+   "restore_ms": 270,
+   "bytes_stored_by_a_save": 32270138
+  },
+  {
+   "files": 2000,
+   "mib": 60,
+   "how": "carryon",
+   "first_save_ms": 223,
+   "save_after_one_change_ms": 178,
+   "restore_ms": 299,
+   "carryon_said": "2000 files, 1 read, 4.1 kB sent, 0.07 s"
+  }
+ ],
+ "runs": 5
+}

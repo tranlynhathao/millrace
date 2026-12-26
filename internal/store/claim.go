@@ -15,6 +15,13 @@ import (
 // or when it is running and its lease ran out, its worker having died.
 const claimable = `((j.state = 'queued' AND j.available_at <= now()) OR (j.state = 'running' AND j.lease_until < now()))`
 
+// inTurn lets a job that uses a workspace start only when it is the oldest of
+// its workspace that is not done, and no worker holds another. So the jobs of a
+// workspace run one at a time, in the order they were accepted.
+const inTurn = `(j.workspace IS NULL OR NOT EXISTS (SELECT 1 FROM jobs w
+	WHERE w.project_id = j.project_id AND w.workspace = j.workspace AND w.id <> j.id AND w.state IN ('queued', 'running')
+		AND ((w.created_at, w.id) < (j.created_at, j.id) OR (w.state = 'running' AND w.lease_until >= now()))))`
+
 // fairest picks the job of a tool that a free worker should take. Projects take
 // turns: the one with the fewest jobs of the tool running comes first, then the
 // one that has waited longest for a turn, and within a project the oldest job.
@@ -25,6 +32,7 @@ const fairest = `
 	CROSS JOIN LATERAL (
 		SELECT j.id, j.created_at FROM jobs j JOIN api_keys k ON k.id = j.owner
 		WHERE j.tool = $1 AND j.project_id = p.id AND j.state IN ('queued', 'running') AND ` + claimable + `
+			AND j.needs_revision <= $2 AND ` + inTurn + `
 			AND (k.running_jobs = 0 OR k.running_jobs > (SELECT count(*) FROM jobs r
 				WHERE r.project_id = p.id AND r.owner = k.id AND r.state = 'running' AND r.lease_until >= now()))
 		ORDER BY j.created_at, j.id LIMIT 1) c
@@ -49,7 +57,7 @@ func (s *Store) Next(ctx context.Context, tool, worker string, revision int,
 			return err
 		}
 		var id uuid.UUID
-		err := tx.QueryRow(ctx, fairest, tool).Scan(&id)
+		err := tx.QueryRow(ctx, fairest, tool, revision).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			var open int
 			var seconds float64
@@ -105,6 +113,14 @@ func claim(ctx context.Context, tx pgx.Tx, id uuid.UUID, worker string, revision
 	lease time.Duration) (jobs.Job, bool, error) {
 	full, err := busy(ctx, tx, id)
 	if err != nil || full {
+		return jobs.Job{}, false, err
+	}
+	var free bool
+	err = tx.QueryRow(ctx, "SELECT "+inTurn+" FROM jobs j WHERE j.id = $1", id).Scan(&free)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err, free = nil, true // the claim will say that there is no such job
+	}
+	if err != nil || !free {
 		return jobs.Job{}, false, err
 	}
 	job, err := scanJob(tx.QueryRow(ctx, `
@@ -170,6 +186,7 @@ type Wait struct {
 	Pause                time.Duration // left of the wait after a failure
 	KeyFull, ProjectFull bool          // a limit on running jobs is reached
 	Idle                 bool          // no job of the tool that the project has is running
+	Workspace            bool          // an earlier job of its workspace is not done
 	Ahead                int           // older queued jobs of the tool in the project
 }
 
@@ -185,9 +202,10 @@ func (s *Store) WaitOf(ctx context.Context, id uuid.UUID) (Wait, error) {
 			NOT EXISTS (SELECT 1 FROM jobs r WHERE r.project_id = j.project_id AND r.tool = j.tool AND r.state = 'running'
 				AND r.lease_until >= now()),
 			(SELECT count(*) FROM jobs a WHERE a.tool = j.tool AND a.project_id = j.project_id AND a.state = 'queued'
-				AND (a.created_at, a.id) < (j.created_at, j.id))
+				AND (a.created_at, a.id) < (j.created_at, j.id)),
+			NOT `+inTurn+`
 		FROM jobs j JOIN api_keys k ON k.id = j.owner JOIN projects p ON p.id = j.project_id WHERE j.id = $1`, id).
-		Scan(&pause, &w.KeyFull, &w.ProjectFull, &w.Idle, &w.Ahead)
+		Scan(&pause, &w.KeyFull, &w.ProjectFull, &w.Idle, &w.Ahead, &w.Workspace)
 	w.Pause = time.Duration(pause * float64(time.Second))
 	return w, err
 }

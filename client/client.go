@@ -40,6 +40,7 @@ type Job struct {
 	CreatedAt   time.Time       `json:"created_at"`
 	StartedAt   *time.Time      `json:"started_at"`
 	FinishedAt  *time.Time      `json:"finished_at"`
+	Workspace   string          `json:"workspace,omitempty"`
 }
 
 // Output is a file a job made. Its URL works for a limited time; get the job
@@ -69,6 +70,7 @@ type Tool struct {
 		Type        string `json:"type"`
 		Description string `json:"description"`
 	} `json:"outputs"`
+	Workspace bool `json:"workspace,omitempty"` // a job may name one
 }
 
 // Done reports whether the job reached a final state.
@@ -79,6 +81,9 @@ type Request struct {
 	Tool   string         `json:"tool"`
 	Params map[string]any `json:"params,omitempty"`
 	Inputs []string       `json:"inputs"` // keys returned by Upload
+	// Workspace names a folder the job starts with and leaves for the next one,
+	// for a tool that keeps them.
+	Workspace string `json:"workspace,omitempty"`
 }
 
 // Error is a problem the API reported.

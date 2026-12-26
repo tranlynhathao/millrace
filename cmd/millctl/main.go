@@ -33,6 +33,7 @@ const usage = `usage: millctl tools
        millctl logs <job>         what a job's program wrote
        millctl pipeline apply <file> | list | run <name> file ... | status <run> | retry <run>
        millctl schedule create <name> -cron "0 6 * * *" -tool <t> file ... | list | show | pause | resume | delete
+       millctl workspace list | show <name> | download <name> | delete <name>
        millctl approvals | approve <run> <step> [comment] | reject <run> <step> [comment]
        millctl tool new <name> [-lang python|go|shell] | test <folder> [file ...]
        millctl mcp [-root folder] serve the tools to an AI agent on standard input and output
@@ -84,6 +85,8 @@ func run(ctx context.Context, args []string) error {
 		return pipelines(ctx, c, args[1:])
 	case "schedule":
 		return schedules(ctx, c, args[1:])
+	case "workspace":
+		return workspaces(ctx, c, args[1:])
 	case "approvals", "approve", "reject":
 		return approvals(ctx, c, args)
 	case "mcp":
@@ -137,6 +140,10 @@ func runTool(ctx context.Context, c *client.Client, args []string) error {
 	t := tools[i]
 	flags := flag.NewFlagSet(t.Name, flag.ContinueOnError)
 	to := flags.String("to", ".", "folder to write the results to")
+	folder := new(string)
+	if t.Workspace {
+		folder = flags.String("workspace", "", "name a folder to keep between calls")
+	}
 	timeout := flags.Duration("timeout", 10*time.Minute, "how long to wait")
 	params := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(t.Params.Properties)) {
@@ -162,7 +169,7 @@ func runTool(ctx context.Context, c *client.Client, args []string) error {
 	if err != nil {
 		return err
 	}
-	job, err := c.Submit(ctx, uuid.NewString(), client.Request{Tool: t.Name, Params: params, Inputs: keys})
+	job, err := c.Submit(ctx, uuid.NewString(), client.Request{Tool: t.Name, Params: params, Inputs: keys, Workspace: *folder})
 	if err != nil {
 		return err
 	}

@@ -275,6 +275,9 @@ func TestPromisesHoldUnderFaults(t *testing.T) {
 		}
 	})
 
+	folders := []folder{{"log-one", plain}, {"log-two", plain}, {"log-held", limited}}
+	write(ctx, load, t, uint64(seed), folders, book, &working)
+
 	// Each step that waits is approved through both copies of the API at once.
 	deciding, stopDeciding := context.WithCancel(ctx)
 	var approvals sync.WaitGroup
@@ -407,6 +410,7 @@ func TestPromisesHoldUnderFaults(t *testing.T) {
 			t.Errorf("no webhook told of the end of run %s, or of its waiting", id)
 		}
 	}
+	written(ctx, t, folders, book)
 	t.Logf("%d of %d accepted jobs succeeded", succeeded, len(book.jobs))
 	if succeeded < len(book.jobs)*9/10 {
 		t.Errorf("fewer than nine jobs in ten succeeded")

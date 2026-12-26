@@ -72,6 +72,13 @@ The tool list follows the key's scopes and project. A lost connection loses noth
 repeated call the same job. `millctl mcp -root <folder>` offers the same over standard
 input and output, for files on the agent's machine.
 
+**Workspaces.** With `workspace: NAME`, `run-python` finds the files its last call of that name left, on any worker.
+Calls of one name run one after another; a call that fails changes nothing. 64 MiB each, 1 GiB a project, dropped after
+7 days unused (`millctl workspace`). It is one `tar.gz` in the object store:
+[measured](test/load/results/2026-12-26/workspace/results.json) against [carryon](https://github.com/tranlynhathao/carryon),
+it was faster up to 16 MiB (10 against 157 ms at 1 MiB) and slower at 60 MiB (349 against 178 ms, sending 32 MB against
+4 kB), and needs no second service.
+
 ## Using it
 
 **Console** (`/console/`): run a tool or pipeline from a form, follow its log, take the result, approve a waiting step.
@@ -139,7 +146,8 @@ helm upgrade millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --ver
 An upgrade replaces the pods while they serve, and `helm rollback` puts the release before back. The rule that allows
 it: **a migration only adds** ([a test](internal/store/migrations_test.go) refuses the rest), and a release reads tool
 manifests a newer one registered. CI upgrades from v0.4.0 under load, rolls back and upgrades again
-([`test/upgrade`](test/upgrade)). From v0.4.0, check the kernel of your nodes first: the new workers need 6.12.
+([`test/upgrade`](test/upgrade)). From v0.4.0, check the kernel of your nodes first: the new workers need 6.12. After going back from 0.6 to 0.5, calls on a workspace wait for
+the upgrade and hold back that project's other `run-python` jobs.
 
 ## How the promises are checked
 
@@ -149,9 +157,11 @@ manifests a newer one registered. CI upgrades from v0.4.0 under load, rolls back
   also found a real one: a worker late with its heartbeat could put a project over its limit of running jobs.
 - **Random faults.** [`test/chaos`](test/chaos) kills the API, workers, NATS and Postgres and cuts the network between
   them under load, then asks the database and the webhook receiver: did every accepted job end exactly once, was any
-  result changed afterwards, was every webhook heard, every approval counted once? A
-  [30-minute run](test/chaos/results/2026-12-25-30min.log) took 2,033 jobs and 185 pipeline
-  runs through 162 kills and pauses and 81 network cuts, and the answer was yes to each.
+  result changed afterwards, was every webhook heard, every approval counted once, and does each workspace hold the line
+  of every successful call once, in order? A
+  [30-minute run](test/chaos/results/2026-12-26-30min-workspaces.log) took 3,553 jobs, 1,202 of them on workspaces, and
+  218 pipeline runs through 145 kills and pauses and 102 network cuts, and the answer was yes to each. Two jobs died
+  after five lost attempts and were reported failed.
 
 ## Measured
 
@@ -159,7 +169,7 @@ On a GitHub Actions machine with 4 CPU cores running the service and the load to
 [`test/load/results`](test/load/results); `gh workflow run measure.yml -f baseline=<commit>` repeats them.
 
 - **The service's own cost**, with a tool that does nothing: a median of 4.7 / 4.2 / 4.6 ms added at 20 / 100 / 200 jobs a
-  second (5.9 / 5.4 / 6.6 before two log writes were folded away). The 99th percentile swung too much to compare.
+  second.
 - **Turns:** one job behind another team's 200 was done after 0.9 to 1.2 s, against 51.9 to 52.5 s in order of arrival.
 - **Batches:** `embed` did 57 jobs a second one at a time and 90 with up to 8 a call; a lone job takes 40 ms, not 20.
 

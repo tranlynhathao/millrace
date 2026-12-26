@@ -46,6 +46,7 @@ func run(log *slog.Logger) error {
 		MaxInputBytes: int64(r.Int("MAX_INPUT_BYTES", 25<<20)),
 		UploadTTL:     r.Duration("UPLOAD_TTL", 15*time.Minute),
 		ResultTTL:     r.Duration("RESULT_TTL", time.Hour),
+		WorkspaceTTL:  r.Duration("WORKSPACE_TTL", 7*24*time.Hour),
 		RatePerSecond: r.Float("RATE_PER_SECOND", 20),
 		Burst:         r.Int("RATE_BURST", 40),
 	}
@@ -110,6 +111,7 @@ func run(log *slog.Logger) error {
 	go sender.Run(ctx, q)
 	go srv.RunSchedules(ctx, time.Second)
 	go srv.RunApprovals(ctx, time.Second)
+	go srv.RunWorkspaces(ctx, time.Minute)
 
 	httpSrv := &http.Server{
 		Addr:              addr,

@@ -192,12 +192,21 @@ func (s *Store) insertJob(ctx context.Context, tx pgx.Tx, who access.Principal, 
 	project, owner := who.Project.ID, who.Key.ID
 	id := uuid.New()
 	hdrs, _ := json.Marshal(headers)
+	var folder *string
+	if spec.Workspace != "" {
+		folder = &spec.Workspace
+		if err := openWorkspace(ctx, tx, project, spec.Workspace); err != nil {
+			return job, false, err
+		}
+	}
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO jobs (id, owner, project_id, idempotency_key, request_hash, tool, params, inputs, max_attempts, use_cache,
-			headers)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+			headers, workspace, needs_revision)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+			-- A job with a workspace waits for a worker that knows of them.
+			CASE WHEN $12::text IS NULL THEN 0 ELSE (SELECT max(revision) FROM tools WHERE name = $6) END)
 		ON CONFLICT (owner, idempotency_key) DO NOTHING`,
-		id, owner, project, key, spec.Hash(), spec.Tool, spec.Params, spec.Inputs, maxAttempts, spec.Cache, hdrs)
+		id, owner, project, key, spec.Hash(), spec.Tool, spec.Params, spec.Inputs, maxAttempts, spec.Cache, hdrs, folder)
 	if err != nil {
 		return job, false, err
 	}
@@ -277,7 +286,7 @@ type querier interface {
 const jobColumns = `id, owner, project_id, tool, coalesce(tool_revision, 0), params, inputs, state, attempts, max_attempts, epoch,
 	coalesce(worker, ''), result, coalesce(outputs, '[]'), coalesce(error_kind, ''), coalesce(error, ''), created_at, started_at, finished_at,
 	coalesce(greatest(0, extract(epoch FROM lease_until - now())), 0)::float8,
-	run_id, coalesce(step, ''), cached_from, timeout_ms, use_cache, headers`
+	run_id, coalesce(step, ''), cached_from, timeout_ms, use_cache, headers, coalesce(workspace, '')`
 
 func scanJob(row pgx.Row) (jobs.Job, error) {
 	var j jobs.Job
@@ -287,7 +296,7 @@ func scanJob(row pgx.Row) (jobs.Job, error) {
 	var timeout int64
 	err := row.Scan(&j.ID, &j.Owner, &j.Project, &j.Tool, &j.Revision, &params, &j.Inputs, &state, &j.Attempts, &j.MaxAttempts,
 		&j.Epoch, &j.Worker, &result, &outputs, &j.ErrorKind, &j.Error, &j.CreatedAt, &j.StartedAt, &j.FinishedAt,
-		&leaseLeft, &j.Run, &j.Step, &j.CachedFrom, &timeout, &j.Cache, &headers)
+		&leaseLeft, &j.Run, &j.Step, &j.CachedFrom, &timeout, &j.Cache, &headers, &j.Workspace)
 	j.Timeout = time.Duration(timeout) * time.Millisecond
 	if errors.Is(err, pgx.ErrNoRows) {
 		return j, ErrNotFound
@@ -358,6 +367,8 @@ type Done struct {
 	CacheKey   []byte     // nil when the result must not stand in for another run
 	CachedFrom *uuid.UUID // the job the result was taken from
 	Last       *Tail      // written with the outcome
+	// Workspace is what the job's workspace holds now; nil when it has none.
+	Workspace *SavedWorkspace
 }
 
 // Succeed records the result of an attempt. Like every update below it is
@@ -371,7 +382,8 @@ func (s *Store) Succeed(ctx context.Context, id uuid.UUID, epoch int64, done Don
 	}
 	_, ok, err := s.end(ctx, `UPDATE jobs SET state = 'succeeded', result = $3, outputs = $4, cache_key = $5,
 		cached_from = $6, finished_at = now(), lease_until = NULL, progress = {progress}
-		WHERE id = $1 AND epoch = $2 AND state = 'running'`, done.Last, id, epoch, done.Result, files, done.CacheKey, done.CachedFrom)
+		WHERE id = $1 AND epoch = $2 AND state = 'running'`, done.Workspace, done.Last, id, epoch, done.Result, files,
+		done.CacheKey, done.CachedFrom)
 	return ok, err
 }
 
@@ -383,8 +395,10 @@ type Tail struct {
 }
 
 // end runs an update that may finish a job, then moves its run on or tells the
-// project's webhooks, in the same transaction.
-func (s *Store) end(ctx context.Context, update string, last *Tail, args ...any) (state jobs.State, ok bool, err error) {
+// project's webhooks, in the same transaction. A workspace given is saved in it
+// too.
+func (s *Store) end(ctx context.Context, update string, saved *SavedWorkspace, last *Tail,
+	args ...any) (state jobs.State, ok bool, err error) {
 	var progress *int
 	var lines []string
 	if last != nil {
@@ -409,6 +423,11 @@ func (s *Store) end(ctx context.Context, update string, last *Tail, args ...any)
 			return err
 		}
 		state, ok = jobs.State(to), true
+		if saved != nil {
+			if err := saved.save(ctx, tx, project); err != nil {
+				return err
+			}
+		}
 		if !state.Terminal() {
 			return nil
 		}
@@ -447,7 +466,7 @@ func (s *Store) Fail(ctx context.Context, id uuid.UUID, epoch int64, permanent b
 			available_at = now() + $6 * interval '1 millisecond',
 			finished_at = CASE WHEN $3 OR attempts >= max_attempts THEN now() END,
 			progress = {progress}
-		WHERE id = $1 AND epoch = $2 AND state = 'running'`, tail, id, epoch, permanent, kind, message, pause.Milliseconds())
+		WHERE id = $1 AND epoch = $2 AND state = 'running'`, nil, tail, id, epoch, permanent, kind, message, pause.Milliseconds())
 }
 
 // Release gives a job back to the queue without counting the attempt, for a
@@ -462,7 +481,7 @@ func (s *Store) Release(ctx context.Context, id uuid.UUID, epoch int64) (bool, e
 func (s *Store) Bury(ctx context.Context, id uuid.UUID, epoch int64, message string) (bool, error) {
 	_, ok, err := s.end(ctx, `UPDATE jobs SET state = 'dead', error_kind = 'too_many_attempts', error = $3,
 		finished_at = now(), lease_until = NULL, progress = {progress}
-		WHERE id = $1 AND epoch = $2 AND state = 'running'`, nil, id, epoch, message)
+		WHERE id = $1 AND epoch = $2 AND state = 'running'`, nil, nil, id, epoch, message)
 	return ok, err
 }
 

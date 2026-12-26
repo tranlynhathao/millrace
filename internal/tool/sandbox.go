@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/tranlynhathao/millrace/internal/sandbox"
+	"github.com/tranlynhathao/millrace/internal/workspace"
 )
 
 // Sandbox is what the program may reach and use when the worker isolates it,
@@ -81,10 +82,13 @@ func (t *Tool) spec(read, write []string) sandbox.Spec {
 		Memory: size(s.Memory, 1<<30), CPUs: s.CPUs, Processes: s.Processes, Disk: size(s.Disk, 256<<20)}
 }
 
-// isolate puts a command in the sandbox, with temporary files under tmp. The
-// function returned says, once the command has ended, which limit ended it.
-func (t *Tool) isolate(cmd *exec.Cmd, tmp string, read, write []string) (func() string, error) {
+// isolate puts a command in the sandbox, with temporary files under tmp. Held is
+// what the folders it may change hold already, which its limit on disk leaves
+// out. The function returned says, once the command has ended, which limit
+// ended it.
+func (t *Tool) isolate(cmd *exec.Cmd, tmp string, read, write []string, held int64) (func() string, error) {
 	spec := t.spec(read, append(write, tmp))
+	spec.Disk += held
 	cmd.Env = append(cmd.Env, "HOME="+tmp, "TMPDIR="+tmp, "PYTHONDONTWRITEBYTECODE=1", "OMP_NUM_THREADS="+strconv.Itoa(spec.CPUs))
 	return sandbox.Wrap(cmd, spec)
 }
@@ -131,7 +135,7 @@ func (p *placed) Place(job string) (string, string) {
 
 func (p *placed) Close() {
 	p.server.Close()
-	_ = os.RemoveAll(filepath.Join(p.folder, "tmp"))
+	_ = workspace.Remove(filepath.Join(p.folder, "tmp"))
 }
 
 // room makes the folders a server in a sandbox is given.

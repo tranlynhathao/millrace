@@ -46,6 +46,9 @@ type Tool struct {
 	GPU *GPU `json:"gpu,omitempty"`
 	// Sandbox is what the program is allowed when it runs isolated.
 	Sandbox *Sandbox `json:"sandbox,omitempty"`
+	// Workspace says that a job may name a folder of its project for the
+	// program to find the files of earlier jobs in. Only a command can.
+	Workspace bool `json:"workspace,omitempty"`
 
 	dir    string // where the manifest is; the program starts there
 	params *jsonschema.Resolved
@@ -212,6 +215,8 @@ func (t *Tool) check() error {
 		return errors.New("run needs either command or serve")
 	case t.Run.Timeout < 0 || t.Run.StartTimeout < 0:
 		return errors.New("run: a timeout is negative")
+	case t.Workspace && len(t.Run.Command) == 0:
+		return errors.New("workspace needs run.command: a program that stays running has no folder of a job's own")
 	case t.Run.Batch != nil && len(t.Run.Serve) == 0:
 		return errors.New("run: batch needs serve; a command takes one job")
 	case t.Run.Batch != nil && (t.Run.Batch.Max < 2 || t.Run.Batch.Max > maxBatch):
