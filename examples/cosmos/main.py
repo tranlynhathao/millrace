@@ -31,7 +31,7 @@ ATTRIBUTION = (
 
 def worldgauge(*args: object) -> None:
     # Its own lines are the job's log, not its result.
-    subprocess.run([sys.executable, "-m", "worldgauge.cli", *map(str, args)], check=True, stdout=sys.stderr)
+    subprocess.run(["worldgauge", *map(str, args)], check=True, stdout=sys.stderr)
 
 
 def sample(out: Path, data: Path, seed: str, parts: str) -> dict:
@@ -140,4 +140,6 @@ def main(step: str, out: Path, *args: str) -> None:
 
 if __name__ == "__main__":
     os.environ.setdefault("PYTHONUNBUFFERED", "1")
+    # ONNX Runtime's Linux builds report to Microsoft unless told not to; these tools have the network.
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     main(sys.argv[1], Path(sys.argv[2]), *sys.argv[3:])
