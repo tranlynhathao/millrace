@@ -9,6 +9,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,12 +73,15 @@ func describe(t client.Tool) *mcp.Tool {
 			Description: "Name a folder that the service keeps between calls, like `analysis`: this call starts with " +
 				"the files earlier calls left in it and leaves its own. It is not the folder above."}
 	}
+	schema.Properties["overwrite"] = &jsonschema.Schema{Type: "boolean",
+		Description: "Let files unpacked from a zip replace files that `folder` already has. They are left alone otherwise."}
 	text := t.Description
 	for _, o := range t.Outputs {
 		text += fmt.Sprintf("\nWrites %s: %s", o.Name, o.Description)
 	}
-	text += "\nResults are written to `folder` on this machine, and what a zip holds is unpacked there too, " +
-		"replacing files of the same names. The answer lists the files and gives the text of the small ones."
+	text += "\nResults are written to `folder` on this machine, and what a zip holds is unpacked there too. A file " +
+		"that is there already is replaced only with `overwrite: true`; hidden files and folders are never unpacked. " +
+		"The answer lists the files written and gives the text of the small ones."
 	return &mcp.Tool{Name: t.Name, Description: text, InputSchema: schema}
 }
 
@@ -87,12 +91,14 @@ func call(ctx context.Context, c *client.Client, root *os.Root, t client.Tool, a
 		Files     []string `json:"files"`
 		Folder    string   `json:"folder"`
 		Workspace string   `json:"workspace"`
+		Overwrite bool     `json:"overwrite"`
 	}
 	if err := errors.Join(json.Unmarshal(arguments, &params), json.Unmarshal(arguments, &where)); err != nil {
 		return "", err
 	}
 	delete(params, "files")
 	delete(params, "folder")
+	delete(params, "overwrite")
 	if t.Workspace {
 		delete(params, "workspace")
 	} else {
@@ -135,7 +141,7 @@ func call(ctx context.Context, c *client.Client, root *os.Root, t client.Tool, a
 	if err != nil {
 		return "", err
 	}
-	var all []string
+	var all, left []string
 	for _, path := range paths {
 		all = append(all, path)
 		if filepath.Ext(path) != ".zip" {
@@ -146,13 +152,17 @@ func call(ctx context.Context, c *client.Client, root *os.Root, t client.Tool, a
 		if t.Name == "run-python" {
 			skip = "output.txt"
 		}
-		unpacked, err := unpack(root, folder, path, skip)
+		unpacked, kept, err := unpack(root, folder, path, skip, where.Overwrite)
 		if err != nil {
 			return "", fmt.Errorf("%s: %w", path, err)
 		}
-		all = append(all, unpacked...)
+		all, left = append(all, unpacked...), append(left, kept...)
 	}
-	answer, err := json.Marshal(map[string]any{"job": job.ID, "files": all, "result": job.Result, "text": texts(root, all)})
+	said := map[string]any{"job": job.ID, "files": all, "result": job.Result, "text": texts(root, all)}
+	if len(left) > 0 {
+		said["not_written"] = left
+	}
+	answer, err := json.Marshal(said)
 	return string(answer), err
 }
 
@@ -180,49 +190,82 @@ const (
 	maxText = 32 << 10
 )
 
-// unpack writes what the zip holds into the folder, all of it inside root,
-// and returns the paths written.
-func unpack(root *os.Root, folder, path, skip string) ([]string, error) {
+// unpack writes what the zip holds into the folder, all of it inside root.
+// The names come from code that ran in the service's sandbox, so it writes
+// nothing hidden, nothing through a link and, unless told to, over nothing.
+// It returns the paths written and, with the reason, those it left in the zip.
+func unpack(root *os.Root, folder, path, skip string, overwrite bool) (written, left []string, err error) {
 	f, err := root.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	archive, err := zip.NewReader(f, info.Size())
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var paths []string
-	left := int64(mostUnpacked)
+	room := int64(mostUnpacked)
 	for _, entry := range archive.File {
 		name := filepath.FromSlash(entry.Name)
 		if entry.Name == skip || !entry.Mode().IsRegular() {
 			continue
 		}
-		if !filepath.IsLocal(name) || len(paths) >= mostFiles {
-			return paths, fmt.Errorf("it holds %q, which is not unpacked", entry.Name)
+		if !filepath.IsLocal(name) || len(written) >= mostFiles {
+			return written, left, fmt.Errorf("it holds %q, which is not unpacked", entry.Name)
 		}
 		to := filepath.Join(folder, name)
 		if to == path {
 			continue // the zip that is being read
 		}
-		if err := root.MkdirAll(filepath.Dir(to), 0o755); err != nil {
-			return paths, err
-		}
-		n, err := copyEntry(root, to, entry, left)
+		why, err := refused(root, folder, name, overwrite)
 		if err != nil {
-			return paths, err
+			return written, left, err
 		}
-		if left -= n; left < 0 {
-			return paths, fmt.Errorf("it holds more than %d bytes", mostUnpacked)
+		if why != "" {
+			left = append(left, to+": "+why)
+			continue
 		}
-		paths = append(paths, to)
+		if err := root.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return written, left, err
+		}
+		n, err := copyEntry(root, to, entry, room)
+		if err != nil {
+			return written, left, err
+		}
+		if room -= n; room < 0 {
+			return written, left, fmt.Errorf("it holds more than %d bytes", mostUnpacked)
+		}
+		written = append(written, to)
 	}
-	return paths, nil
+	return written, left, nil
+}
+
+// refused says why the file of this name is not to be written, or nothing.
+func refused(root *os.Root, folder, name string, overwrite bool) (string, error) {
+	parts := strings.Split(filepath.Clean(name), string(filepath.Separator))
+	at := folder
+	for i, part := range parts {
+		if strings.HasPrefix(part, ".") {
+			return "hidden files and folders are not unpacked", nil
+		}
+		at = filepath.Join(at, part)
+		info, err := root.Lstat(at)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return "", nil
+		case err != nil:
+			return "", err
+		case info.Mode()&fs.ModeSymlink != 0:
+			return "a link is in the way", nil
+		case i == len(parts)-1 && !overwrite:
+			return "a file of this name is there; `overwrite: true` replaces it", nil
+		}
+	}
+	return "", nil
 }
 
 func copyEntry(root *os.Root, to string, entry *zip.File, limit int64) (int64, error) {
