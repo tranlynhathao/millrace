@@ -1,0 +1,314 @@
+{
+ "arm": "mcp",
+ "model": "claude-haiku-5-5",
+ "when": "2026-12-26T04:26:45Z",
+ "right": 20,
+ "of": 20,
+ "calls": 46,
+ "errors": 7,
+ "seconds": 205,
+ "tokens": 246703,
+ "usd_at_list_price": 0.026,
+ "tasks": [
+  {
+   "task": "paid-total",
+   "right": true,
+   "turns": 3,
+   "calls": [
+    "run-python",
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 10.9,
+   "tokens": 9776,
+   "usd": 0.0011,
+   "reply": "The total of the 67 orders with status `paid` is 14743.07. The statuses are clean (only `paid`, `cancelled` and `open`, with no case or whitespace variants), and every amount parsed as a plain decimal.\n\nANSWER: 14743.07"
+  },
+  {
+   "task": "top-city",
+   "right": true,
+   "turns": 3,
+   "calls": [
+    "run-python",
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 10.5,
+   "tokens": 10344,
+   "usd": 0.0012,
+   "reply": "ross its 26 orders. I included all orders regardless of status, since the question didn't ask for a filter. The other cities are Hanoi (236.27), Quito (234.33), Oslo (228.37) and Lima (213.90). All 120 amounts parsed as numbers, and the city names have no spelling or spacing variants.\n\nANSWER: Perth"
+  },
+  {
+   "task": "missing-fields",
+   "right": true,
+   "turns": 3,
+   "calls": [
+    "run-python",
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 8.2,
+   "tokens": 10210,
+   "usd": 0.0012,
+   "reply": "17 data rows in orders.csv have at least one empty field. The file has a header row (`id, city, amount, status`) and 120 data rows. Every row has 4 fields. No field is whitespace-only, so the count is the same whether or not whitespace counts as empty.\n\nANSWER: 17"
+  },
+  {
+   "task": "join",
+   "right": true,
+   "turns": 4,
+   "calls": [
+    "run-python",
+    "run-python",
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 8.7,
+   "tokens": 15464,
+   "usd": 0.0017,
+   "reply": "Eli (customer 105) spent the most in total: 6,612 across 13 orders. Ada is second with 5,613.\n\nANSWER: Eli"
+  },
+  {
+   "task": "hottest-day",
+   "right": true,
+   "turns": 3,
+   "calls": [
+    "run-python",
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 6.4,
+   "tokens": 9376,
+   "usd": 0.001,
+   "reply": "The warmest reading in temps.csv is 31.4 \u00b0C on 2026-03-17. It is well ahead of the next highest, 23.7 \u00b0C on 2026-03-18. The file has 30 data rows, all with values.\n\nANSWER: 2026-03-17"
+  },
+  {
+   "task": "invoice-total",
+   "right": true,
+   "turns": 2,
+   "calls": [
+    "pdf-text"
+   ],
+   "errors": [],
+   "seconds": 6.4,
+   "tokens": 5652,
+   "usd": 0.0007,
+   "reply": "The total due on invoice.pdf is 451.60. The invoice lists Flour at 438.00 and Delivery at 35.50, less a Discount of 21.90. That gives 438.00 + 35.50 \u2212 21.90 = 451.60, which matches the stated total.\n\nANSWER: 451.60"
+  },
+  {
+   "task": "which-page",
+   "right": true,
+   "turns": 2,
+   "calls": [
+    "pdf-text"
+   ],
+   "errors": [],
+   "seconds": 4.9,
+   "tokens": 5650,
+   "usd": 0.0007,
+   "reply": "A turbine is mentioned on page 3 of report.pdf: \"A new turbine was fitted in May.\"\n\nANSWER: 3"
+  },
+  {
+   "task": "pdf-hours",
+   "right": true,
+   "turns": 2,
+   "calls": [
+    "pdf-text"
+   ],
+   "errors": [],
+   "seconds": 4.9,
+   "tokens": 5664,
+   "usd": 0.0007,
+   "reply": "The PDF lists hours for eight people: Ada 28, Bo 35, Cy 20, Dee 44, Eli 29, Fay 19, Gus 35, and Hal 26. Adding them gives 236 hours.\n\nANSWER: 236"
+  },
+  {
+   "task": "word-count",
+   "right": true,
+   "turns": 3,
+   "calls": [
+    "run-python",
+    "run-python"
+   ],
+   "errors": [
+    "job 5613b278-f44a-4df7-bc24-f545cc608a79 failed: code_failed: FileNotFoundError: [Errno 2] No such file or directory: 'story.txt'\nTraceback (most recent call last):\n  File \"<code>\", line 2, in <module>\n    with open('story.txt', encoding='utf-8', errors='replace') as f:\n         ~~~~^^^^^^^^^^^^^^^^"
+   ],
+   "seconds": 6.7,
+   "tokens": 10645,
+   "usd": 0.0013,
+   "reply": "The word \"mill\" appears 208 times in story.txt, counting \"Mill\" and \"mill\" in any capitalization. I matched whole words only, so \"millrace\" and \"miller\" are excluded.\n\nANSWER: 208"
+  },
+  {
+   "task": "log-errors",
+   "right": true,
+   "turns": 3,
+   "calls": [
+    "run-python",
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 8.3,
+   "tokens": 12854,
+   "usd": 0.0016,
+   "reply": "d all 700 lines. Every line has the form `timestamp LEVEL [module] ...`, with no unparsed lines. The modules are `db`, `queue` and `api`, and the levels are INFO, WARN and ERROR. Of the 150 ERROR lines, 60 are tagged `[db]`. A plain text search for \"ERROR\" and \"[db\" gives the same count.\n\nANSWER: 60"
+  },
+  {
+   "task": "primes",
+   "right": true,
+   "turns": 4,
+   "calls": [
+    "run-python",
+    "run-python",
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 7.7,
+   "tokens": 15839,
+   "usd": 0.0015,
+   "reply": "numbers.txt holds 500 integers, and 44 of them are prime. I checked each with trial division, and every line parsed as an integer.\n\nANSWER: 44"
+  },
+  {
+   "task": "bar-chart",
+   "right": true,
+   "turns": 3,
+   "calls": [
+    "run-python",
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 8.8,
+   "tokens": 11525,
+   "usd": 0.0016,
+   "reply": "=\"bar\">` elements, in the file's order: north, south, east, west.\n\nThe values are 40, 100, 70 and 25. Each bar's height is the value times 2 pixels, so the bars share a zero baseline and their heights stay proportional to the values. Each bar also has its region name below it and its value above it."
+  },
+  {
+   "task": "red-square",
+   "right": true,
+   "turns": 2,
+   "calls": [
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 6.0,
+   "tokens": 6620,
+   "usd": 0.0011,
+   "reply": "GB PNG with a white background and a pure red (255, 0, 0) square covering x=10 to 29 and y=10 to 29, which is 20\u00d720 pixels. I wrote the pixels directly with no resampling or anti-aliasing, so the edges are hard.\n\nI didn't open the image to view it. The file was written and its PNG signature checked."
+  },
+  {
+   "task": "line-chart",
+   "right": true,
+   "turns": 5,
+   "calls": [
+    "run-python",
+    "pdf-text",
+    "run-python",
+    "run-python"
+   ],
+   "errors": [
+    "job 820952bb-e438-40c0-a2fb-a77366670a5f failed: wrong_type: file 1 is text/plain; pdf-text reads application/pdf"
+   ],
+   "seconds": 10.4,
+   "tokens": 14876,
+   "usd": 0.0017,
+   "reply": " each value. Larger values sit higher. The smallest value, 3, is near the bottom and the largest, 82, is near the top.\n- **X spacing:** the 12 points are evenly spaced from x = 20 to x = 580, on a 600 \u00d7 400 canvas with a white background.\n- **Style:** the line is steel blue, 2 px wide, with no fill."
+  },
+  {
+   "task": "todo-list",
+   "right": true,
+   "turns": 5,
+   "calls": [
+    "run-python",
+    "run-python",
+    "run-python"
+   ],
+   "errors": [
+    "job ec8629e5-d848-4615-b1fb-b147dce07b7a failed: code_failed: FileNotFoundError: [Errno 2] No such file or directory: 'todo.md'\nTraceback (most recent call last):\n  File \"<code>\", line 2, in <module>\n    lines=open(p).read().splitlines()\n          ~~~~^^^\nFileNotFoundError: [Errno 2] No such file or"
+   ],
+   "seconds": 8.8,
+   "tokens": 16854,
+   "usd": 0.0014,
+   "reply": " updated `todo.md`. It now reads:\n\n```\n- [ ] oil the wheel\n- [x] sweep the floor\n- [ ] weigh the grain\n- [ ] call the baker\n```\n\nMy first attempt failed because the script ran in a separate folder and couldn't see the file. The second attempt read the existing file and overwrote it with the changes."
+  },
+  {
+   "task": "config-edit",
+   "right": true,
+   "turns": 6,
+   "calls": [
+    "pdf-text",
+    "run-python",
+    "run-python",
+    "run-python"
+   ],
+   "errors": [
+    "job 7192a2db-5293-47f4-9d82-ee11d2d8501b failed: wrong_type: file 1 is text/plain; pdf-text reads application/pdf"
+   ],
+   "seconds": 14.3,
+   "tokens": 22816,
+   "usd": 0.0019,
+   "reply": "I added worker \"b\" after \"a\" and a new `timeout_seconds` field set to 30. `config.json` now reads:\n\n```json\n{\"name\": \"mill\", \"port\": 9090, \"debug\": false, \"workers\": [\"a\", \"b\"], \"timeout_seconds\": 30}\n```\n\nThe port, debug, and name settings from before are unchanged."
+  },
+  {
+   "task": "running-total",
+   "right": true,
+   "turns": 5,
+   "calls": [
+    "run-python",
+    "run-python",
+    "run-python"
+   ],
+   "errors": [],
+   "seconds": 46.0,
+   "tokens": 17206,
+   "usd": 0.0014,
+   "reply": "The `amount` column in second.csv has 40 numeric values totaling 19298. Adding that to the first.csv total of 19708 gives a combined total of 39006.\n\nANSWER: 39006"
+  },
+  {
+   "task": "sort-people",
+   "right": true,
+   "turns": 6,
+   "calls": [
+    "run-python",
+    "run-python",
+    "run-python",
+    "run-python"
+   ],
+   "errors": [
+    "job 79796cf8-c4ab-4982-afe5-934ec4d42117 failed: code_failed: FileNotFoundError: [Errno 2] No such file or directory: 'people.csv'\nTraceback (most recent call last):\n  File \"<code>\", line 3, in <module>\n    with open(\"people.csv\", newline=\"\", encoding=\"utf-8\") as f:\n         ~~~~^^^^^^^^^^^^^^^^^^^^"
+   ],
+   "seconds": 13.3,
+   "tokens": 24924,
+   "usd": 0.0022,
+   "reply": "rted the rows in `people.csv` by hours, highest first. Where hours are equal, names are in alphabetical order. The header is still `name,hours`.\n\n```\nname,hours\nDee,44\nBo,35\nGus,35\nEli,29\nAda,28\nHal,26\nCy,20\nFay,19\n```\n\nThe updated file is in the working folder and in the job output as `people.csv`."
+  },
+  {
+   "task": "broken-pdf",
+   "right": true,
+   "turns": 3,
+   "calls": [
+    "pdf-text",
+    "run-python"
+   ],
+   "errors": [
+    "job 204af007-b9b3-4baa-9e51-f70c4fce7477 failed: wrong_type: file 1 is text/plain; pdf-text reads application/pdf"
+   ],
+   "seconds": 6.7,
+   "tokens": 9375,
+   "usd": 0.0011,
+   "reply": "se scan.pdf is not a PDF. The reader classed it as text/plain. Its 49 bytes are plain text, and the whole content is one line: \"This file was renamed to .pdf but is plain text.\" So there is no scanned page or image to read, and the text is just that sentence.\n\nThe first word is \"This\".\n\nANSWER: This"
+  },
+  {
+   "task": "bundle",
+   "right": true,
+   "turns": 3,
+   "calls": [
+    "run-python",
+    "run-python"
+   ],
+   "errors": [
+    "job 34ae1eca-e490-4e9b-92ad-9407b93bcaaf failed: code_failed: FileNotFoundError: [Errno 2] No such file or directory: 'a.txt'\nTraceback (most recent call last):\n  File \"<code>\", line 4, in <module>\n    z.write(name, arcname=name)\n    ~~~~~~~^^^^^^^^^^^^^^^^^^^^\n  File \"~/.local/sh"
+   ],
+   "seconds": 7.5,
+   "tokens": 11033,
+   "usd": 0.0014,
+   "reply": "I created `bundle.zip` in the folder. It contains `a.txt` and `b.txt` at the top level, with no folders inside. I read both back from the archive to confirm: `a.txt` holds \"first\" and `b.txt` holds \"second\"."
+  }
+ ]
+}
