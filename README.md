@@ -161,11 +161,11 @@ that use `each` cannot be read, and calls on a workspace wait for the upgrade, h
   jobs.
 - **Random faults.** [`test/chaos`](test/chaos) kills the API, workers, NATS and Postgres and cuts the network between
   them under load, then asks the database and the webhook receiver: did every accepted job end exactly once, was any
-  result changed afterwards, was every webhook heard, every approval counted once, and does each workspace hold the line
-  of every successful call once, in order? A
-  [30-minute run](test/chaos/results/2026-12-26-30min-workspaces.log) took 3,553 jobs, 1,202 of them on workspaces, and
-  218 pipeline runs through 145 kills and pauses and 102 network cuts, and the answer was yes to each. Two jobs died
-  after five lost attempts and were reported failed.
+  result changed afterwards, was every webhook heard, every approval counted once, every run in parts gathered once, and
+  every successful call on a workspace written once, in order? A
+  [30-minute run](test/chaos/results/2026-12-26-30min-parts.log) took 3,080 jobs and 186 pipeline runs through 185 kills
+  and pauses and 62 network cuts, and the answer was yes to each. Three jobs died after five lost attempts and were
+  reported failed.
 
 ## Measured
 
