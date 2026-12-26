@@ -20,8 +20,9 @@ try {
   const day = new Date(run.recorded).toLocaleDateString("en-GB",
     { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   $("approved").textContent =
-    `Another key approved, with the comment “${run.comment}” The run was done ${seconds(run.ms)} after it began. `
-    + `Recorded on ${day} on ${run.machine}; in the recording a program gives the yes after a few seconds.`;
+    `Another key approved, with the comment “${run.comment}” The run was done ${seconds(run.ms)} after it began.`;
+  $("approval-recorded").textContent =
+    `Recorded on ${day} on ${run.machine}; in the recording a program gives the yes after a few seconds.`;
 } catch (error) {
   $("approved").textContent = `The recording could not be loaded: ${error.message}.`;
 }

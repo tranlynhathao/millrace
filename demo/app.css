@@ -614,6 +614,9 @@ select {
   color: var(--ink);
   font-weight: 600;
 }
+.approval #approval-recorded {
+  font-size: 0.9375rem;
+}
 
 .cosmos {
   margin-top: 2.5rem;
