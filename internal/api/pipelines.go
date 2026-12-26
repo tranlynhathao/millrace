@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -213,6 +214,69 @@ type stepView struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	// Approval is set for a step a person decides, once it has been reached.
 	Approval *store.Approval `json:"approval,omitempty"`
+	// Each is set for a step that runs once for each element of a list, and
+	// Parts has one entry for each, once the list is known.
+	Each  string     `json:"each,omitempty"`
+	Parts []partView `json:"parts,omitempty"`
+}
+
+type partView struct {
+	Part       int        `json:"part"`
+	State      string     `json:"state"`
+	Job        *uuid.UUID `json:"job,omitempty"`
+	Attempts   int        `json:"attempts,omitempty"`
+	CachedFrom *uuid.UUID `json:"cached_from,omitempty"`
+	ErrorKind  string     `json:"error_kind,omitempty"`
+	Error      string     `json:"error,omitempty"`
+}
+
+// fanned fills in a step with each from the jobs of its parts. The step is
+// running while one of them is, then queued, then failed, and has succeeded
+// when every element of the list has.
+func fanned(sv *stepView, step pipeline.Step, byStep map[string]jobs.Job) {
+	source, _ := step.Source()
+	from, ok := byStep[source]
+	if !ok || from.State != jobs.Succeeded {
+		return
+	}
+	list, err := step.Elements(from.Result)
+	if err != nil {
+		return // advance records this as the step's failure
+	}
+	count := map[string]int{}
+	for n := range list {
+		p := partView{Part: n, State: "waiting"}
+		if j, ok := byStep[fmt.Sprintf("%s#%d", step.ID, n)]; ok {
+			p = partView{n, string(j.State), &j.ID, j.Attempts, j.CachedFrom, j.ErrorKind, j.Error}
+			if j.State == jobs.Dead {
+				p.State = string(jobs.Failed)
+			}
+			if j.StartedAt != nil && (sv.StartedAt == nil || j.StartedAt.Before(*sv.StartedAt)) {
+				sv.StartedAt = j.StartedAt
+			}
+			if j.FinishedAt != nil && (sv.FinishedAt == nil || j.FinishedAt.After(*sv.FinishedAt)) {
+				sv.FinishedAt = j.FinishedAt
+			}
+			if p.State == string(jobs.Failed) && sv.Error == "" {
+				sv.ErrorKind, sv.Error = j.ErrorKind, fmt.Sprintf("part %d: %s", n, j.Error)
+			}
+		}
+		count[p.State]++
+		sv.Parts = append(sv.Parts, p)
+	}
+	switch {
+	case count["running"] > 0:
+		sv.State = "running"
+	case count["queued"] > 0:
+		sv.State = "queued"
+	case count["failed"] > 0:
+		sv.State = "failed"
+	case count["succeeded"] == len(list):
+		sv.State = "succeeded"
+	}
+	if sv.State == "running" || sv.State == "queued" {
+		sv.FinishedAt = nil
+	}
 }
 
 type runView struct {
@@ -239,7 +303,11 @@ func (s *Server) viewRun(ctx context.Context, who access.Principal, id uuid.UUID
 	v := runView{Run: run}
 	for _, step := range run.Manifest.Steps {
 		sv := stepView{ID: step.ID, Tool: step.Tool, Needs: step.Needs(), State: "waiting"}
-		if j, ok := byStep[step.ID]; ok {
+		if step.Each != "" {
+			sv.Each = step.Each
+			fanned(&sv, step, byStep)
+		}
+		if j, ok := byStep[step.ID]; ok { // of a fanned step: why it has no parts
 			sv.State, sv.Job, sv.Attempts, sv.CachedFrom = string(j.State), &j.ID, j.Attempts, j.CachedFrom
 			sv.ErrorKind, sv.Error, sv.StartedAt, sv.FinishedAt = j.ErrorKind, j.Error, j.StartedAt, j.FinishedAt
 		}
@@ -256,13 +324,25 @@ func (s *Server) viewRun(ctx context.Context, who access.Principal, id uuid.UUID
 	}
 	for _, ref := range run.Manifest.Outputs {
 		step, file, _ := strings.Cut(ref, "/")
-		made := byStep[step].Outputs
-		if i := slices.IndexFunc(made, func(o jobs.Output) bool { return o.Name == file }); i >= 0 {
+		// The file of a fanned step is one of each part, named step#N/file.
+		from := []string{step}
+		if i := slices.IndexFunc(v.Steps, func(o stepView) bool { return o.ID == step }); v.Steps[i].Each != "" {
+			from = from[:0]
+			for _, p := range v.Steps[i].Parts {
+				from = append(from, fmt.Sprintf("%s#%d", step, p.Part))
+			}
+		}
+		for _, job := range from {
+			made := byStep[job].Outputs
+			i := slices.IndexFunc(made, func(o jobs.Output) bool { return o.Name == file })
+			if i < 0 {
+				continue
+			}
 			u, err := s.Blob.PresignGet(ctx, made[i].Key, s.ResultTTL)
 			if err != nil {
 				return v, err
 			}
-			v.Outputs = append(v.Outputs, outputView{ref, made[i].Type, made[i].Bytes, u.String()})
+			v.Outputs = append(v.Outputs, outputView{job + "/" + file, made[i].Type, made[i].Bytes, u.String()})
 		}
 	}
 	return v, nil
@@ -319,6 +399,21 @@ func (s *Server) retryRun(w http.ResponseWriter, r *http.Request) {
 		s.unavailable(w, err)
 	default:
 		s.writeRun(w, r, who, runID(r), http.StatusAccepted)
+	}
+}
+
+func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
+	who := principal(r)
+	err := s.Store.CancelRun(r.Context(), who, runID(r))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		problem(w, http.StatusNotFound, "no such run", "")
+	case errors.Is(err, store.ErrNotRunning):
+		problem(w, http.StatusConflict, "nothing to cancel", err.Error())
+	case err != nil:
+		s.unavailable(w, err)
+	default:
+		s.writeRun(w, r, who, runID(r), http.StatusOK)
 	}
 }
 

@@ -22,16 +22,20 @@ run() {
 			echo "INVARIANTS Fenced EndedOnce ResultIsOwners AttemptsBounded LimitKept TurnsTaken"
 			# The wider run checks the invariants only: the property costs far more.
 			if [ "$name" != jobs-wider ]; then echo "PROPERTIES EveryJobEnds"; fi
+		elif [ "$module" = Parts ]; then
+			echo "INVARIANTS OncePerPart GatherOnce GatherOnlyWhenComplete AtMostParallel NothingAfterCancel"
+			echo "PROPERTIES EveryRunEnds"
+			echo "CHECK_DEADLOCK FALSE" # a run that has ended does nothing more
 		else
 			echo "INVARIANTS DecidedOnce RunsOnlyIfApproved NotAfterTheDeadline"
 			echo "PROPERTIES NeverWaitsForever"
 		fi
 	} >"$name.cfg"
-	java -XX:+UseParallelGC -Djava.io.tmpdir="$work" -cp "$jar" tlc2.TLC -workers auto -lncheck final -metadir "$work/states-$name" -config "$name.cfg" "$module" >"$name.log" 2>&1 || true
+	java -XX:+UseParallelGC -Djava.io.tmpdir="$work" -cp "$jar" tlc2.TLC -workers ${TLC_WORKERS:-auto} -lncheck final -metadir "$work/states-$name" -config "$name.cfg" "$module" >"$name.log" 2>&1 || true
 	if [ "$expected" = holds ]; then
 		expected="No error has been found"
 	fi
-	if grep -q "$expected" "$name.log"; then
+	if grep -qE "$expected" "$name.log"; then
 		echo "$name: $expected ($(grep 'distinct states found' "$name.log" | tail -1))"
 	else
 		echo "$name: wanted: $expected"
@@ -50,6 +54,18 @@ jobs() { # NJobs OfFirst NWorkers MaxAttempts Limit MaxLapses MaxReleases Fencin
 	run without-fencing Jobs "Invariant Fenced is violated" $(jobs 3 2 2 3 2 1 0 FALSE TRUE TRUE)
 	run without-turns Jobs "Invariant TurnsTaken is violated" $(jobs 4 3 2 2 2 0 0 TRUE FALSE TRUE)
 	run renewing-regardless Jobs "Invariant LimitKept is violated" $(jobs 3 2 2 3 1 1 0 TRUE TRUE FALSE)
+}
+parts() { # NParts NWorkers Parallel MaxLapses MaxFails LockRun CancelFences RetryFailed RenewChecks
+	echo "NParts=$1 NWorkers=$2 Parallel=$3 MaxLapses=$4 MaxFails=$5 LockRun=$6 CancelFences=$7 RetryFailed=$8 RenewChecks=$9"
+}
+# shellcheck disable=SC2046
+{
+	run parts Parts holds $(parts 3 2 2 2 1 TRUE TRUE TRUE TRUE)
+	run parts-one-at-a-time Parts holds $(parts 3 3 1 2 1 TRUE TRUE TRUE TRUE)
+	run gathering-unlocked Parts "Temporal properties were violated" $(parts 2 2 2 0 0 FALSE TRUE TRUE TRUE)
+	run cancel-without-fencing Parts "Invariant NothingAfterCancel is violated" $(parts 2 2 2 0 0 TRUE FALSE TRUE TRUE)
+	run retrying-all Parts "Invariant (OncePerPart|GatherOnlyWhenComplete) is violated" $(parts 2 2 2 0 1 TRUE TRUE FALSE TRUE)
+	run parts-renewing-regardless Parts "Invariant AtMostParallel is violated" $(parts 2 2 1 1 0 TRUE TRUE TRUE FALSE)
 }
 run approval Approval holds 'Replicas={r1,r2,r3}' OnlyWaiting=TRUE InTime=TRUE
 run decided-twice Approval "Invariant DecidedOnce is violated" 'Replicas={r1,r2}' OnlyWaiting=FALSE InTime=TRUE

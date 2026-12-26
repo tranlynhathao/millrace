@@ -127,11 +127,12 @@ func up(service string) {
 }
 
 type ledger struct {
-	mu    sync.Mutex
-	jobs  map[string]string          // accepted job → the mark its result must hold
-	whose map[string]*client.Client  // accepted job or run → whose it is
-	runs  map[string]bool            // accepted runs
-	heard map[string]map[string]bool // event → the jobs or runs it was heard for
+	mu     sync.Mutex
+	jobs   map[string]string          // accepted job → the mark its result must hold
+	whose  map[string]*client.Client  // accepted job or run → whose it is
+	runs   map[string]bool            // accepted runs
+	fanned map[string]bool            // accepted runs with a step of parts
+	heard  map[string]map[string]bool // event → the jobs or runs it was heard for
 }
 
 // until calls do until it succeeds or the service refuses for good.
@@ -166,7 +167,7 @@ func TestPromisesHoldUnderFaults(t *testing.T) {
 	query(t, watch)
 
 	book := &ledger{jobs: map[string]string{}, runs: map[string]bool{}, whose: map[string]*client.Client{},
-		heard: map[string]map[string]bool{}}
+		heard: map[string]map[string]bool{}, fanned: map[string]bool{}}
 	listener, err := net.Listen("tcp", "0.0.0.0:0")
 	if err != nil {
 		t.Fatal(err)
@@ -217,6 +218,9 @@ func TestPromisesHoldUnderFaults(t *testing.T) {
 	})
 	for _, c := range []*client.Client{plain, limited} {
 		if _, err := c.ApplyPipeline(ctx, manifest); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.ApplyPipeline(ctx, fanned()); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := c.CreateWebhook(ctx, hook, []string{"job.succeeded", "job.failed", "run.succeeded", "run.failed", "approval.waiting"}); err != nil {
@@ -277,6 +281,8 @@ func TestPromisesHoldUnderFaults(t *testing.T) {
 
 	folders := []folder{{"log-one", plain}, {"log-two", plain}, {"log-held", limited}}
 	write(ctx, load, t, uint64(seed), folders, book, &working)
+
+	gathering(ctx, load, t, []*client.Client{plain, limited}, book, &working)
 
 	// Each step that waits is approved through both copies of the API at once.
 	deciding, stopDeciding := context.WithCancel(ctx)
@@ -411,6 +417,7 @@ func TestPromisesHoldUnderFaults(t *testing.T) {
 		}
 	}
 	written(ctx, t, folders, book)
+	gatheredOnce(ctx, t, book)
 	t.Logf("%d of %d accepted jobs succeeded", succeeded, len(book.jobs))
 	if succeeded < len(book.jobs)*9/10 {
 		t.Errorf("fewer than nine jobs in ten succeeded")

@@ -140,6 +140,31 @@ for (const [device, width, height, scheme] of [["phone", 390, 844, "light"], ["l
     await page.waitForURL((url) => url.href !== run);
     await page.locator("article .bar .state.succeeded").waitFor({ timeout: 60_000 });
 
+    // A step with parts shows one mark for each, and a run can be stopped.
+    const parts = async (name, code, state) => {
+      await api("POST", "/v1/pipelines", JSON.stringify({
+        name, revision: 1, description: "Runs a piece of Python for each part.",
+        inputs: { description: "None.", min: 0, max: 0, types: [] },
+        steps: [
+          { id: "split", tool: "run-python", params: { code: `import json\njson.dump({"codes": [${JSON.stringify(code)}] * 7}, open("result.json", "w"))` } },
+          { id: "piece", tool: "run-python", each: "split.codes", params: { code: "$each" } },
+        ],
+      }));
+      const { id } = await api("POST", "/v1/runs", JSON.stringify({ pipeline: name }));
+      await page.goto(`${server}/console/#runs/${id}`);
+      await page.locator(`article .bar .state.${state}`).waitFor({ timeout: 90_000 });
+      await page.locator(".parts .state").nth(6).waitFor({ timeout: 60_000 });
+    };
+    await parts(`parts-${device}`, "print('done')", "succeeded");
+    assert.equal(await page.locator(".parts a.state.succeeded").count(), 7);
+    await look("parts");
+    await parts(`stop-${device}`, "import time; time.sleep(50)", "running");
+    await page.getByRole("button", { name: "Cancel the run" }).click();
+    await page.getByRole("button", { name: "Press again to cancel" }).click();
+    await page.locator("article .bar .state.failed").waitFor();
+    assert.equal(await page.locator(".parts .state.failed").count(), 7);
+    await look("cancelled");
+
     for (const tab of ["jobs", "tools", "pipelines", "keys", "audit"]) {
       await page.goto(`${server}/console/#${tab}`);
       await page.waitForLoadState("networkidle");

@@ -31,7 +31,7 @@ const usage = `usage: millctl tools
        millctl run <tool> [-<parameter> value ...] [-to folder] file ...
        millctl run <tool> -h      show a tool's parameters
        millctl logs <job>         what a job's program wrote
-       millctl pipeline apply <file> | list | run <name> file ... | status <run> | retry <run>
+       millctl pipeline apply <file> | list | run <name> file ... | status <run> | cancel <run> | retry <run>
        millctl schedule create <name> -cron "0 6 * * *" -tool <t> file ... | list | show | pause | resume | delete
        millctl workspace list | show <name> | download <name> | delete <name>
        millctl approvals | approve <run> <step> [comment] | reject <run> <step> [comment]

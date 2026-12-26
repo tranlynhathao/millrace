@@ -85,6 +85,10 @@ class Client:
         body = {"pipeline": pipeline, "inputs": inputs, "params": params or {}}
         return self._call("POST", "/v1/runs", body, {"Idempotency-Key": idempotency_key or str(uuid.uuid4())})
 
+    def cancel_run(self, run_id: str) -> dict[str, Any]:
+        """Stops a running run: what runs is ended and nothing more starts."""
+        return self._call("POST", f"/v1/runs/{urllib.parse.quote(run_id, safe='')}/cancel")
+
     def get_run(self, run_id: str) -> dict[str, Any]:
         return self._call("GET", "/v1/runs/" + urllib.parse.quote(run_id, safe=""))
 

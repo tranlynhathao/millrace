@@ -30,6 +30,11 @@ var (
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 		InputSchema: &jsonschema.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*jsonschema.Schema{
 			"id": {Type: "string"}}}}
+	pipelineCancelTool = &mcp.Tool{Name: "pipeline_cancel",
+		Description: "Stops a pipeline run: what runs is ended and nothing more starts. It cannot be undone, but " +
+			"the steps that had succeeded are not run again if the run is retried.",
+		InputSchema: &jsonschema.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*jsonschema.Schema{
+			"id": {Type: "string"}}}}
 )
 
 // mcpRunState is what an agent reads about a run.
@@ -92,5 +97,36 @@ func (s *Server) mcpPipelineStatus(who access.Principal) mcp.ToolHandler {
 			return s.refused(&refusal{title: "no such run"})
 		}
 		return s.mcpRunAnswer(ctx, who, id)
+	}
+}
+
+func (s *Server) mcpPipelineCancel(who access.Principal) mcp.ToolHandler {
+	return func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args struct {
+			ID string `json:"id"`
+		}
+		if err := json.Unmarshal(r.Params.Arguments, &args); err != nil {
+			return s.refused(&refusal{title: "unreadable arguments", detail: err.Error()})
+		}
+		id, err := uuid.Parse(args.ID)
+		if err == nil {
+			err = s.Store.CancelRun(ctx, who, id)
+		} else {
+			err = store.ErrNotFound
+		}
+		switch {
+		case errors.Is(err, store.ErrNotFound):
+			return s.refused(&refusal{title: "no such run"})
+		case errors.Is(err, store.ErrNotRunning):
+			return s.refused(&refusal{title: "nothing to cancel", detail: err.Error()})
+		case err != nil:
+			return s.refused(err)
+		}
+		// Cancelled is what was asked for, so it is not an error.
+		v, err := s.viewRun(ctx, who, id)
+		if err != nil {
+			return s.refused(err)
+		}
+		return answer(mcpRunState{Run: v.ID, Pipeline: v.Pipeline, State: v.State, Steps: v.Steps}, false)
 	}
 }

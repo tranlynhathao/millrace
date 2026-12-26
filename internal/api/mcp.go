@@ -139,6 +139,7 @@ func (s *Server) mcpServer(ctx context.Context, who access.Principal) (*mcp.Serv
 	if len(pipelines) > 0 {
 		if who.Can(access.Submit) {
 			server.AddTool(pipelineRunTool, s.mcpPipelineRun(who))
+			server.AddTool(pipelineCancelTool, s.mcpPipelineCancel(who))
 		}
 		if who.Can(access.Read) {
 			server.AddTool(pipelineStatusTool, s.mcpPipelineStatus(who))
