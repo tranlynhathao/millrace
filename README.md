@@ -179,7 +179,9 @@ On a GitHub Actions machine with 4 CPU cores running the service and the load to
 
 **On a real GPU** (a Colab T4, the 0.4.0 release, [result](test/load/results/2026-12-26/gpu/gpu.json), one run of each),
 `embed` did 61 to 111 jobs a second against 46 to 82 on 2 CPU cores, and `scene` 0.9 to 2.8 against 0.06 to 0.66.
-The released images are for the CPU: a GPU needs an image with `onnxruntime-gpu` and CUDA.
+The released images are for the CPU. [`deploy/gpu`](deploy/gpu/Dockerfile) builds GPU ones from them; none is published,
+since that would accept NVIDIA's terms for passing on CUDA. Its versions ran
+[both models on a T4](test/load/results/2026-12-26/gpu/recipe.json).
 
 ## Next to other tools
 
