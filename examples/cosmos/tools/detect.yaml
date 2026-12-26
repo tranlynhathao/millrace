@@ -1,0 +1,12 @@
+name: cosmos-detect
+revision: 1
+description: Finds the people and vehicles in one part of the videos that cosmos-sample listed, with D-FINE.
+inputs: { description: The sample.csv.gz of cosmos-sample., min: 1, max: 1, types: [] }
+params:
+  part: { type: string, pattern: "^[1-7]/[1-7]$", description: "Which share of the videos, like 1/4." }
+outputs:
+  - { name: found.jsonl, type: application/x-ndjson, description: "What was found, a line for each frame looked at." }
+run:
+  command: [python, main.py, detect, "{out}", "{part}", "{inputs}"]
+  timeout: 30m
+sandbox: { network: true, memory: 4Gi, cpus: 2, processes: 128, disk: 1Gi }

@@ -8,11 +8,15 @@ on:
       baseline:
         description: A commit to run the load test on as well, on the same machine
         default: ""
+      only:
+        description: cosmos records examples/cosmos alone; empty records the rest too
+        default: ""
 
 permissions: { contents: read }
 
 jobs:
   compose:
+    if: inputs.only == ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,6 +47,7 @@ jobs:
         with: { name: compose, path: runs }
 
   kubernetes:
+    if: inputs.only == ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -58,6 +63,7 @@ jobs:
   # How long one team's job waits behind another's two hundred: the commit from
   # before projects took turns, then this one, three times each on one machine.
   fair:
+    if: inputs.only == ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -112,3 +118,21 @@ jobs:
         env: { WORKERS: "3", RATE_PER_SECOND: "1000" } # every simulated user shares one key
       - uses: actions/upload-artifact@v7
         with: { name: load, path: runs }
+
+  # examples/cosmos: a real run over NVIDIA's videos, which takes their network.
+  cosmos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: >-
+          docker compose -f deploy/compose/compose.yaml -f examples/cosmos/compose.yaml up --build --detach --wait
+          api run-python cosmos-sample cosmos-detect cosmos-judge
+      - run: go run ./demo/record -out runs cosmos
+      - if: failure()
+        run: docker compose -f deploy/compose/compose.yaml -f examples/cosmos/compose.yaml logs --tail 100
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with: { name: cosmos, path: runs }

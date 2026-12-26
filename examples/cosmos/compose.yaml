@@ -1,0 +1,39 @@
+# The three tools of this example beside the local stack:
+#   docker compose -f deploy/compose/compose.yaml -f examples/cosmos/compose.yaml up --build --detach --wait
+#   millctl pipeline apply examples/cosmos/pipeline.yaml && millctl pipeline run worldcheck
+x-cosmos: &cosmos
+  build: &from
+    context: ../../examples/cosmos
+    target: sample
+    additional_contexts: { worker: "service:worker" }
+  image: millrace/cosmos-sample:dev
+  environment:
+    DATABASE_URL: postgres://millrace:millrace@postgres:5432/millrace
+    NATS_URL: nats://nats:4222
+    S3_ENDPOINT: s3:8333
+    S3_ACCESS_KEY: millrace
+    S3_SECRET_KEY: millrace-dev-secret
+    SLOTS: 1
+  depends_on:
+    postgres: { condition: service_healthy }
+    nats: { condition: service_healthy }
+    s3: { condition: service_healthy }
+  restart: unless-stopped
+
+services:
+  cosmos-sample: *cosmos
+  cosmos-detect:
+    <<: *cosmos
+    build: { <<: *from, target: detect }
+    image: millrace/cosmos-detect:dev
+    environment:
+      DATABASE_URL: postgres://millrace:millrace@postgres:5432/millrace
+      NATS_URL: nats://nats:4222
+      S3_ENDPOINT: s3:8333
+      S3_ACCESS_KEY: millrace
+      S3_SECRET_KEY: millrace-dev-secret
+      SLOTS: 2
+  cosmos-judge:
+    <<: *cosmos
+    build: { <<: *from, target: judge }
+    image: millrace/cosmos-judge:dev

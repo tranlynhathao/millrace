@@ -7,6 +7,7 @@
 //	go run ./demo/record -out demo/runs scene    # start the tool that rebuilds a room in 3D, and use it
 //	go run ./demo/record -out demo/runs pipeline # run examples/skyline.yaml, on a fresh stack
 //	go run ./demo/record -out demo/runs approval # an agent's run that waits for a person
+//	go run ./demo/record -out demo/runs cosmos   # examples/cosmos, beside the stack
 //
 // Nothing in a recording is made up: times come from the service's own logs
 // and database, and from Docker or Kubernetes.
@@ -143,7 +144,7 @@ func main() {
 	photos := flag.String("photos", "tools/panorama/seam/test-images", "folder of test images")
 	flag.Parse()
 	name := flag.Arg(0)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 	if name == "scene" {
 		if err := recordScene(ctx, *photos, *out); err != nil {
@@ -163,6 +164,12 @@ func main() {
 		}
 		return
 	}
+	if name == "cosmos" {
+		if err := recordCosmos(ctx, *out); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if name == "sandbox" {
 		if err := recordSandbox(ctx, *out); err != nil {
 			log.Fatal(err)
@@ -171,7 +178,7 @@ func main() {
 	}
 	s, ok := scenarios[name]
 	if !ok {
-		log.Fatalf("name a scenario: worker, queue, burst, scene, pipeline, approval or sandbox")
+		log.Fatalf("name a scenario: worker, queue, burst, scene, pipeline, approval, sandbox or cosmos")
 	}
 	if err := record(ctx, name, s, *photos, *out); err != nil {
 		log.Fatal(err)

@@ -1,0 +1,14 @@
+name: cosmos-judge
+revision: 1
+description: >-
+  Compares what cosmos-detect found with the labelled 3D scene: for each person and vehicle that should be seen,
+  whether it was drawn and how far off.
+inputs: { description: "sample.csv.gz, then every found.jsonl.", min: 2, max: 32, types: [] }
+params: {}
+outputs:
+  - { name: findings.jsonl, type: application/x-ndjson, description: A line for each object and video. }
+  - { name: missed.jpg, type: image/jpeg, description: "One person the video does not show, marked in red." }
+run:
+  command: [python, main.py, judge, "{out}", "{inputs}"]
+  timeout: 10m
+sandbox: { network: true, memory: 2Gi, processes: 64, disk: 1Gi }
