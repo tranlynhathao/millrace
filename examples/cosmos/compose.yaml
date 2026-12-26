@@ -8,10 +8,10 @@ x-cosmos: &cosmos
     additional_contexts: { worker: "service:worker" }
   image: millrace/cosmos-sample:dev
   environment:
-    DATABASE_URL: postgres://millrace:millrace@postgres:5432/millrace
+    DATABASE_URL: postgres://millrace:millrace-dev@postgres:5432/millrace
     NATS_URL: nats://nats:4222
     S3_ENDPOINT: s3:8333
-    S3_ACCESS_KEY: millrace
+    S3_ACCESS_KEY: millrace-dev
     S3_SECRET_KEY: millrace-dev-secret
     SLOTS: 1
   depends_on:
@@ -27,10 +27,10 @@ services:
     build: { <<: *from, target: detect }
     image: millrace/cosmos-detect:dev
     environment:
-      DATABASE_URL: postgres://millrace:millrace@postgres:5432/millrace
+      DATABASE_URL: postgres://millrace:millrace-dev@postgres:5432/millrace
       NATS_URL: nats://nats:4222
       S3_ENDPOINT: s3:8333
-      S3_ACCESS_KEY: millrace
+      S3_ACCESS_KEY: millrace-dev
       S3_SECRET_KEY: millrace-dev-secret
       SLOTS: 2
   cosmos-judge:
