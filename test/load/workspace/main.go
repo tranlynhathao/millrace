@@ -61,8 +61,12 @@ func fill(dir string, files, bytes int, seed uint64) error {
 	return nil
 }
 
-func change(dir string, n int) error {
-	line := []byte(strings.Repeat(fmt.Sprintf("turn %d\n", n), 4096/8))
+// change rewrites one file with 4 KiB that no store has seen.
+var turns = rand.NewChaCha8([32]byte{'t', 'u', 'r', 'n'})
+
+func change(dir string) error {
+	line := make([]byte, 4096)
+	_, _ = turns.Read(line)
 	return os.WriteFile(filepath.Join(dir, "part-00", "file-0000"), line, 0o600)
 }
 
@@ -96,12 +100,12 @@ func archive(ctx context.Context, store *blob.Store, work, dir string, runs int)
 		}
 		return store.Upload(ctx, object, packed, "application/gzip")
 	}
-	for n := range runs {
+	for range runs {
 		object := "workspaces/" + uuid.NewString()
 		if err := timed(&first, func() error { return save(object) }); err != nil {
 			return out, err
 		}
-		if err := change(dir, n); err != nil {
+		if err := change(dir); err != nil {
 			return out, err
 		}
 		if err := timed(&next, func() error { return save(object + "-next") }); err != nil {
@@ -148,7 +152,7 @@ func chunks(carryon, work, dir string, runs int) (result, error) {
 		}
 		return strings.TrimSpace(string(said)), err
 	}
-	for n := range runs {
+	for range runs {
 		name := "measure-" + uuid.NewString()[:13]
 		// A folder that carryon has not seen, as on a new worker.
 		fresh := filepath.Join(work, "fresh-"+name)
@@ -158,12 +162,13 @@ func chunks(carryon, work, dir string, runs int) (result, error) {
 		if err := timed(&first, func() error { _, err := run(name, "save", fresh); return err }); err != nil {
 			return out, err
 		}
-		if err := change(fresh, n); err != nil {
+		if err := change(fresh); err != nil {
 			return out, err
 		}
 		if err := timed(&next, func() (err error) { out.Said, err = run(name, "save", fresh); return err }); err != nil {
 			return out, err
 		}
+		out.Said, _, _ = strings.Cut(out.Said, "\n")
 		if err := timed(&restore, func() error {
 			_, err := run(name, "restore", "@-1", filepath.Join(work, "back-"+name))
 			return err

@@ -75,6 +75,20 @@ func (w *Worker) keep(ctx context.Context, a *attempt) error {
 	return nil
 }
 
+// useless says which object of a finished job nothing points to any more, given
+// whether its success was recorded just now and, if not, the workspace as it is.
+// "Not now" does not mean never: the answer to a commit can be lost, and the
+// second try then finds the job done already, by the first.
+func useless(recorded bool, now store.Workspace, err error, previous, saved string) string {
+	switch {
+	case recorded || (err == nil && now.Object == saved):
+		return previous
+	case err == nil || errors.Is(err, store.ErrNotFound):
+		return saved
+	}
+	return "" // not known: a file too many is better than one missing
+}
+
 // discard removes an object that no record will point to.
 func (w *Worker) discard(ctx context.Context, object string) {
 	if object == "" {

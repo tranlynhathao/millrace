@@ -415,11 +415,12 @@ func (w *Worker) finish(ctx context.Context, a *attempt) {
 			return
 		}
 		if err == nil && a.saved != nil {
-			if ok {
-				w.discard(finish, a.previous)
-			} else {
-				w.discard(finish, a.saved.Object)
+			var now store.Workspace
+			var look error
+			if !ok {
+				now, look = w.Store.GetWorkspace(finish, job.Project, a.saved.Name)
 			}
+			w.discard(finish, useless(ok, now, look, a.previous, a.saved.Object))
 		}
 		if err != nil {
 			log.Error("record success", "err", err)

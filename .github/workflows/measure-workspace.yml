@@ -4,7 +4,7 @@ name: Measure workspaces
 
 on:
   workflow_dispatch:
-  push: { branches: [r1-workspace], paths: [.github/workflows/measure-workspace.yml] } # until this is on main
+  push: { branches: [r1-workspace], paths: [.github/workflows/measure-workspace.yml, test/load/workspace/**] } # until this is on main
 
 permissions: { contents: read }
 
