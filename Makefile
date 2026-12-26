@@ -63,7 +63,7 @@ kind-gpu: ## Add a tool that needs a GPU to the cluster, and a GPU that is only 
 	$(HELM) upgrade millrace deploy/chart -f deploy/kind/values.yaml -f test/e2e/gpu/values.yaml --wait --timeout 5m
 
 # The release an upgrade starts from.
-FROM ?= 0.4.0
+FROM ?= 0.5.0
 
 kind-upgrade: ## Upgrade from a release under load in kind, roll back and upgrade again
 	kind get clusters | grep -qx millrace || kind create cluster --config deploy/kind/cluster.yaml

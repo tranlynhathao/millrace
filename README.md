@@ -1,8 +1,8 @@
 # Millrace
 
-Millrace runs your programs and AI models as jobs behind one HTTP API: describe a program in a small file and it
-gets a queue, retries, workers that scale, a sandbox, pipelines that can wait for a person, schedules, a web form and a
-place in any AI agent's tools.
+Millrace runs your programs and AI models as jobs behind one HTTP API, for people who have a script or a model and need
+more than a web server around it: describe it in a small file and it gets a queue, retries, scaling workers, a sandbox,
+pipelines that wait for a person, schedules, a web form and a place in any AI agent's tools.
 
 **[See it](https://tranlynhathao.github.io/millrace/)**: recorded runs where an agent's code is kept from the network,
 a run stops for a person's yes, a worker is killed, the queue stops, and a room is rebuilt in 3D.
@@ -54,10 +54,9 @@ tool's folder and the job's files; 1 GiB of memory, 2 processors, 16 processes a
 started, and the job fails with `out_of_memory`, `too_many_processes` or `disk_limit`.
 
 The worker does this with Landlock, seccomp and rlimits inside an unprivileged container. It **needs Linux 6.12 or
-newer**; elsewhere it refuses to start unless `SANDBOX=off` says to run tools unprotected.
-[The tests](internal/tool/sandbox_linux_test.go) try to read the worker's keys and other jobs' files, connect out, signal
-the worker, fork without end, fill memory and disk and outlive the job. It shares the host's kernel, so it is not the
-wall a virtual machine is, and a tool with a GPU can also read `/proc` and `/sys`.
+newer** and refuses to start on less unless `SANDBOX=off`. [The tests](internal/tool/sandbox_linux_test.go) try to break
+out every way listed above. It shares the host's kernel, so it is not the wall a virtual machine is, and a tool with a GPU
+can also read `/proc` and `/sys`.
 
 ## Give it to an AI agent
 
@@ -68,25 +67,23 @@ The API speaks the [Model Context Protocol](https://modelcontextprotocol.io) ove
     "headers": { "Authorization": "Bearer millrace-dev-key" } } } }
 ```
 
-The tool list follows the key's scopes and project. A lost connection loses nothing: an `idempotency_key` makes a
-repeated call the same job. `millctl mcp -root <folder>` offers the same over standard input and output, for files on the
-agent's machine: what a tool returns is written and unpacked there, replacing a file only when the call says so.
+The tool list follows the key's scopes and project, and an `idempotency_key` makes a repeated call the same job, so a
+lost connection loses nothing. `millctl mcp -root <folder>` offers the same over standard input and output, for files on
+the agent's machine: results are written and unpacked there, replacing a file only when the call says so.
 
 **Workspaces.** With `workspace: NAME`, `run-python` finds the files its last call of that name left, on any worker.
-Calls of one name run one after another; a call that fails changes nothing. 64 MiB each, 1 GiB a project, dropped after
-7 days unused. It is one `tar.gz` in the object store, chosen over [carryon](https://github.com/tranlynhathao/carryon)
-for needing no second service: faster up to 16 MiB, slower at 60
-([measured](test/load/results/2026-12-26/workspace/results.json)).
+Calls of one name run one after another; a failed one changes nothing. 64 MiB each, 1 GiB a project, 7 days unused. It is
+one `tar.gz` in the object store, not [carryon](https://github.com/tranlynhathao/carryon), which needs a second service:
+[faster up to 16 MiB, slower at 60](test/load/results/2026-12-26/workspace/results.json).
 
 **Tried with an agent.** Claude Haiku 5.5 did [20 small jobs on files](test/agents/tasks.py): all 20 with a shell, 12
-with only `millctl mcp`, and all 20 once that was mended (46 calls, from 83). It never saw what its code printed, got its
-files back zipped, and a NUL in a result left the job to die. One run of each
-([`test/agents`](test/agents/run.py), [results](test/agents/results/2026-12-26)).
+with only `millctl mcp`, and all 20 once that was mended. It could not see what its code printed, got its files back
+zipped, and a NUL in a result left the job to die ([one run of each](test/agents/results/2026-12-26)).
 
 ## Using it
 
 **Console** (`/console/`): run a tool or pipeline from a form, follow its log, take the result, approve a waiting step.
-A bucket of your own has to allow `PUT` and `GET` from the console's address (CORS).
+A bucket of your own needs CORS for `PUT` and `GET`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/console.dark.png">
@@ -106,17 +103,14 @@ millctl pipeline retry <run>                  # after a failure: only what faile
 millctl pipeline cancel <run>                 # stops every part that runs or waits
 ```
 
-Deciding takes a key with the scope `approve`, which no other scope includes. The first answer counts; no answer by the
-deadline fails the step.
+Deciding takes a key with the scope `approve`; no answer by the deadline fails the step.
 
-**Schedules** start a tool or pipeline with the same files by the clock:
-`millctl schedule create nightly -cron "0 6 * * 1-5" -tz Europe/London -tool pdf-text report.pdf`. Moments missed in an
-outage become one start.
+**Schedules** start a tool or pipeline with the same files by the clock
+(`millctl schedule create nightly -cron "0 6 * * 1-5" -tz Europe/London -tool pdf-text report.pdf`).
 
-**Projects and keys.** A project sees only its own jobs, files, keys and audit log. A key has scopes (`submit`, `read`,
-`admin`, `approve`), an optional expiry and limits on requests, running jobs and jobs a day. Webhooks are signed
-(`client.VerifyWebhook` checks them), retried for up to five hours and sent only to public addresses unless
-`WEBHOOK_ALLOW` says otherwise.
+**Projects and keys.** A project sees only its own jobs, files, keys and audit log. A key has scopes, an optional expiry
+and limits on requests, running jobs and jobs a day. Webhooks are signed, retried for up to five hours and sent only to
+public addresses unless `WEBHOOK_ALLOW` says otherwise.
 
 ```sh
 export MILLRACE_KEY=millrace-dev-operator-key   # creates projects and keys, reads nothing inside them
@@ -143,49 +137,43 @@ arm64 with a bill of materials, and the Helm chart, all signed with [cosign](htt
 and an S3-compatible store are yours to provide. There is no image of `panorama`: its engine has no licence yet.
 
 ```sh
-helm install millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --version 0.5.0 -f values.yaml
-cosign verify ghcr.io/tranlynhathao/millrace/api:0.5.0 \
-  --certificate-identity https://github.com/tranlynhathao/millrace/.github/workflows/release.yml@refs/tags/v0.5.0 \
+helm install millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --version 0.6.0 -f values.yaml
+cosign verify ghcr.io/tranlynhathao/millrace/api:0.6.0 \
+  --certificate-identity https://github.com/tranlynhathao/millrace/.github/workflows/release.yml@refs/tags/v0.6.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
-helm upgrade millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --version 0.5.0 -f values.yaml
+helm upgrade millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --version 0.6.0 -f values.yaml
 ```
 
 An upgrade replaces the pods while they serve, and `helm rollback` puts the release before back. The rule that allows
 it: **a migration only adds** ([a test](internal/store/migrations_test.go) refuses the rest), and a release reads tool
-manifests a newer one registered. CI upgrades from v0.4.0 under load, rolls back and upgrades again
-([`test/upgrade`](test/upgrade)). From v0.4.0, check the kernel of your nodes first: the new workers need 6.12. After going back from 0.6 to 0.5, pipelines
-that use `each` cannot be read, and calls on a workspace wait for the upgrade, holding back that project's other
-`run-python` jobs.
+manifests a newer one registered. CI upgrades from v0.5.0 under load, rolls back and upgrades again
+([`test/upgrade`](test/upgrade)). From 0.4, check your nodes first: the workers need Linux 6.12. After going back to 0.5,
+pipelines that use `each` cannot be read, and calls on a workspace wait, holding back that project's `run-python` jobs.
 
 ## How the promises are checked
 
-- **A model.** TLA+ models of [leases, fencing and turns](test/model/Jobs.tla), [approvals](test/model/Approval.tla) and
-  [a step run in parts](test/model/Parts.tla), checked by TLC in CI at small sizes. Taking out a safeguard makes TLC show
-  the failure. It also found a real one: a worker late with its heartbeat could put a project over its limit of running
-  jobs.
-- **Random faults.** [`test/chaos`](test/chaos) kills the API, workers, NATS and Postgres and cuts the network between
-  them under load, then asks the database and the webhook receiver: did every accepted job end exactly once, was any
-  result changed afterwards, was every webhook heard, every approval counted once, every run in parts gathered once, and
-  every successful call on a workspace written once, in order? A
-  [30-minute run](test/chaos/results/2026-12-26-30min-parts.log) took 3,080 jobs and 186 pipeline runs through 185 kills
-  and pauses and 62 network cuts, and the answer was yes to each. Three jobs died after five lost attempts and were
-  reported failed.
+- **A model.** TLA+ models of [leases and turns](test/model/Jobs.tla), [approvals](test/model/Approval.tla) and
+  [steps run in parts](test/model/Parts.tla), checked by TLC in CI. They found a real bug: a late heartbeat could put a
+  project over its limit of running jobs.
+- **Random faults.** [`test/chaos`](test/chaos) kills the API, workers, NATS and Postgres and cuts the network under
+  load, then checks that every accepted job ended once, no result changed, every webhook was heard, every approval counted
+  once, and runs in parts and workspaces gathered each piece once. A
+  [30-minute run](test/chaos/results/2026-12-26-30min-parts.log): 3,080 jobs, 186 runs, 185 kills and pauses, 62 cuts, all
+  kept; three jobs died after five lost attempts and were reported failed.
 
 ## Measured
 
-On a GitHub Actions machine with 4 CPU cores running the service and the load together, at v0.4.0. Raw results:
-[`test/load/results`](test/load/results); `gh workflow run measure.yml -f baseline=<commit>` repeats them.
+At v0.4.0, on a 4-core GitHub Actions machine running service and load together
+([results](test/load/results); `gh workflow run measure.yml` repeats them).
 
-- **The service's own cost**, with a tool that does nothing: a median of 4.7 / 4.2 / 4.6 ms added at 20 / 100 / 200 jobs a
-  second.
-- **Turns:** one job behind another team's 200 was done after 0.9 to 1.2 s, against 51.9 to 52.5 s in order of arrival.
-- **Batches:** `embed` did 57 jobs a second one at a time and 90 with up to 8 a call; a lone job takes 40 ms, not 20.
+- **The service's own cost:** a median of 4.2 to 4.7 ms added at 20 to 200 jobs a second, with a tool that does nothing.
+- **Turns:** one job behind another team's 200 was done after about 1 s, against 52 s in order of arrival.
+- **Batches:** `embed` did 57 jobs a second one at a time and 90 with up to 8 a call.
 
 **On a real GPU** (a Colab T4, the 0.4.0 release, [result](test/load/results/2026-12-26/gpu/gpu.json), one run of each),
 `embed` did 61 to 111 jobs a second against 46 to 82 on 2 CPU cores, and `scene` 0.9 to 2.8 against 0.06 to 0.66.
-The released images are for the CPU. [`deploy/gpu`](deploy/gpu/Dockerfile) builds GPU ones from them; none is published,
-since that would accept NVIDIA's terms for passing on CUDA. Its versions ran
-[both models on a T4](test/load/results/2026-12-26/gpu/recipe.json).
+Released images are for the CPU; [`deploy/gpu`](deploy/gpu/Dockerfile) builds GPU ones, which are not published because
+that means taking on NVIDIA's terms for passing on CUDA.
 
 ## Next to other tools
 
