@@ -20,9 +20,9 @@ func TestAnOutcomeWithANulIsRecorded(t *testing.T) {
 		t.Fatal(len(parts))
 	}
 	ok, err := f.st.Succeed(t.Context(), parts[0].ID, parts[0].Epoch, store.Done{
-		Result: json.RawMessage(`{"said": "a\u0000b"}`),
+		Result:  json.RawMessage(`{"said": "a\u0000b"}`),
 		Outputs: []jobs.Output{{Name: "out.txt", Key: "of/it", Type: "text/plain", Bytes: 1}},
-		Last:   &store.Tail{Lines: []string{"a\x00b\xff"}},
+		Last:    &store.Tail{Lines: []string{"a\x00b\xff"}},
 	})
 	if err != nil || !ok {
 		t.Fatal(ok, err)
