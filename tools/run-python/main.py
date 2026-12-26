@@ -19,6 +19,7 @@ import zipfile
 from pathlib import Path
 
 KEPT = 1 << 20  # of what the code prints
+RESULT = 1 << 16  # of result.json, which becomes the job's result
 
 
 class Tee(io.TextIOBase):
@@ -46,6 +47,16 @@ def contents(folder: Path) -> dict[str, bytes]:
     return found
 
 
+def result(path: Path) -> dict:
+    """The object the code wrote to be the job's result."""
+    if path.stat().st_size > RESULT:
+        raise ValueError(f"is over {RESULT} bytes")
+    found = json.loads(path.read_bytes())
+    if not isinstance(found, dict):
+        raise ValueError("must hold a JSON object")
+    return found
+
+
 def main(out: Path, code: str, files: list[str]) -> int:
     kept = os.environ.get("MILLRACE_WORKSPACE")
     folder = Path(kept) if kept else Path(tempfile.mkdtemp(prefix="code-"))
@@ -66,13 +77,20 @@ def main(out: Path, code: str, files: list[str]) -> int:
         sys.stderr.flush()
         print(json.dumps({"error": "code_failed", "message": failure[:2000]}))
         return 2
+    written = [name for name, digest in contents(folder).items() if before.get(name) != digest]
+    answer = {}
+    if "result.json" in written:
+        try:
+            answer = result(folder / "result.json")
+        except ValueError as e:
+            print(json.dumps({"error": "code_failed", "message": f"result.json: {e}"}))
+            return 2
     with zipfile.ZipFile(out / "result.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("output.txt", said.kept.getvalue())
-        written = [name for name, digest in contents(folder).items() if before.get(name) != digest]
         for name in written:
             if name != "output.txt":
                 archive.write(folder / name, name)
-    print(json.dumps({"files": len(written)}))
+    print(json.dumps(answer | {"files": len(written)}))
     return 0
 
 

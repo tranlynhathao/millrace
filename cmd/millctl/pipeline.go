@@ -17,7 +17,7 @@ import (
 )
 
 const pipelineUsage = "use `millctl pipeline apply <file>`, `list`, `run <name> [-param name=value] file ...`, " +
-	"`status <run>` or `retry <run>`"
+	"`status <run>`, `cancel <run>` or `retry <run>`"
 
 func pipelines(ctx context.Context, c *client.Client, args []string) error {
 	if len(args) == 0 {
@@ -54,6 +54,12 @@ func pipelines(ctx context.Context, c *client.Client, args []string) error {
 			return err
 		}
 		return printRun(run)
+	case args[0] == "cancel" && len(args) == 2:
+		run, err := c.CancelRun(ctx, args[1])
+		if err != nil {
+			return err
+		}
+		return printRun(run)
 	case args[0] == "retry" && len(args) == 2:
 		run, err := c.RetryRun(ctx, args[1])
 		if err != nil {
@@ -85,6 +91,15 @@ func printRun(run client.Run) error {
 		tool := s.Tool
 		if tool == "" {
 			tool = "approval"
+		}
+		if len(s.Parts) > 0 {
+			done := 0
+			for _, p := range s.Parts {
+				if p.State == "succeeded" {
+					done++
+				}
+			}
+			note = strings.TrimSpace(fmt.Sprintf("%d of %d parts %s", done, len(s.Parts), s.Error))
 		}
 		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", s.ID, tool, s.State, note)
 	}

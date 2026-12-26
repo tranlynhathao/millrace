@@ -22,6 +22,11 @@ const inTurn = `(j.workspace IS NULL OR NOT EXISTS (SELECT 1 FROM jobs w
 	WHERE w.project_id = j.project_id AND w.workspace = j.workspace AND w.id <> j.id AND w.state IN ('queued', 'running')
 		AND ((w.created_at, w.id) < (j.created_at, j.id) OR (w.state = 'running' AND w.lease_until >= now()))))`
 
+// inParts holds a part of a step back while as many parts of it run as the step
+// allows at once.
+const inParts = `(j.parallel = 0 OR j.parallel > (SELECT count(*) FROM jobs f
+	WHERE f.run_id = j.run_id AND f.fan = j.fan AND f.id <> j.id AND f.state = 'running' AND f.lease_until >= now()))`
+
 // fairest picks the job of a tool that a free worker should take. Projects take
 // turns: the one with the fewest jobs of the tool running comes first, then the
 // one that has waited longest for a turn, and within a project the oldest job.
@@ -32,7 +37,7 @@ const fairest = `
 	CROSS JOIN LATERAL (
 		SELECT j.id, j.created_at FROM jobs j JOIN api_keys k ON k.id = j.owner
 		WHERE j.tool = $1 AND j.project_id = p.id AND j.state IN ('queued', 'running') AND ` + claimable + `
-			AND j.needs_revision <= $2 AND ` + inTurn + `
+			AND j.needs_revision <= $2 AND ` + inTurn + ` AND ` + inParts + `
 			AND (k.running_jobs = 0 OR k.running_jobs > (SELECT count(*) FROM jobs r
 				WHERE r.project_id = p.id AND r.owner = k.id AND r.state = 'running' AND r.lease_until >= now()))
 		ORDER BY j.created_at, j.id LIMIT 1) c
@@ -124,7 +129,8 @@ func claim(ctx context.Context, tx pgx.Tx, id uuid.UUID, worker string, revision
 		return jobs.Job{}, false, err
 	}
 	job, err := scanJob(tx.QueryRow(ctx, `
-		UPDATE jobs AS j SET state = 'running', attempts = attempts + 1, epoch = epoch + 1, worker = $2,
+		UPDATE jobs AS j SET state = 'running', attempts = attempts + 1, epoch = epoch + 1, program_epoch = epoch + 1,
+			worker = $2,
 			tool_revision = $4, lease_until = now() + $3 * interval '1 millisecond', started_at = coalesce(started_at, now()),
 			error_kind = NULL, error = NULL
 		WHERE id = $1 AND (state = 'queued' OR (state = 'running' AND lease_until < now()))
@@ -135,20 +141,38 @@ func claim(ctx context.Context, tx pgx.Tx, id uuid.UUID, worker string, revision
 	return job, err == nil, err
 }
 
-// busy reports whether the job must wait because of a limit on running jobs.
-// Claims under a limit hold the project's row, so two cannot both take the
-// last place.
+// busy reports whether the job must wait because of a limit on running jobs:
+// of its project, of its key or of the parts of its step. Claims under a limit
+// hold a lock, so two cannot both take the last place.
 func busy(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
 	var project, owner uuid.UUID
-	var ofProject, ofKey int
-	err := tx.QueryRow(ctx, `SELECT j.project_id, j.owner, p.running_jobs, k.running_jobs FROM jobs j
-		JOIN projects p ON p.id = j.project_id JOIN api_keys k ON k.id = j.owner WHERE j.id = $1`, id).
-		Scan(&project, &owner, &ofProject, &ofKey)
+	var run *uuid.UUID
+	var fan string
+	var ofProject, ofKey, ofStep int
+	err := tx.QueryRow(ctx, `SELECT j.project_id, j.owner, p.running_jobs, k.running_jobs, j.run_id, coalesce(j.fan, ''), j.parallel
+		FROM jobs j JOIN projects p ON p.id = j.project_id JOIN api_keys k ON k.id = j.owner WHERE j.id = $1`, id).
+		Scan(&project, &owner, &ofProject, &ofKey, &run, &fan, &ofStep)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil // the claim will say that there is no such job
 	}
-	if err != nil || (ofProject == 0 && ofKey == 0) {
+	if err != nil {
 		return false, err
+	}
+	if ofStep > 0 {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(hashtextextended('millrace.fan.' || $1::text || $2, 0))",
+			run, fan); err != nil {
+			return false, err
+		}
+		var running int
+		err := tx.QueryRow(ctx, `SELECT count(*) FROM jobs
+			WHERE run_id = $1 AND fan = $2 AND state = 'running' AND lease_until >= now() AND id <> $3`, run, fan, id).
+			Scan(&running)
+		if err != nil || running >= ofStep {
+			return true, err
+		}
+	}
+	if ofProject == 0 && ofKey == 0 {
+		return false, nil
 	}
 	if _, err := tx.Exec(ctx, "SELECT 1 FROM projects WHERE id = $1 FOR NO KEY UPDATE", project); err != nil {
 		return false, err
@@ -187,6 +211,7 @@ type Wait struct {
 	KeyFull, ProjectFull bool          // a limit on running jobs is reached
 	Idle                 bool          // no job of the tool that the project has is running
 	Workspace            bool          // an earlier job of its workspace is not done
+	Parts                bool          // as many parts of its step run as may
 	Ahead                int           // older queued jobs of the tool in the project
 }
 
@@ -203,9 +228,9 @@ func (s *Store) WaitOf(ctx context.Context, id uuid.UUID) (Wait, error) {
 				AND r.lease_until >= now()),
 			(SELECT count(*) FROM jobs a WHERE a.tool = j.tool AND a.project_id = j.project_id AND a.state = 'queued'
 				AND (a.created_at, a.id) < (j.created_at, j.id)),
-			NOT `+inTurn+`
+			NOT `+inTurn+`, NOT `+inParts+`
 		FROM jobs j JOIN api_keys k ON k.id = j.owner JOIN projects p ON p.id = j.project_id WHERE j.id = $1`, id).
-		Scan(&pause, &w.KeyFull, &w.ProjectFull, &w.Idle, &w.Ahead, &w.Workspace)
+		Scan(&pause, &w.KeyFull, &w.ProjectFull, &w.Idle, &w.Ahead, &w.Workspace, &w.Parts)
 	w.Pause = time.Duration(pause * float64(time.Second))
 	return w, err
 }

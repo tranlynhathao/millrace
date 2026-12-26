@@ -459,15 +459,34 @@ function runView(token, id) {
         e.target.disabled = false;
       }
     } }, "Retry the failed steps");
+    // Two clicks, as what is stopped does not come back.
+    let sure = false;
+    const cancel = run.state === "running" && can("submit") && h("button", { type: "button", class: "reject",
+      onclick: async (e) => {
+        if (!sure) {
+          sure = true;
+          e.target.textContent = "Stop it: what runs now is lost";
+          return;
+        }
+        e.target.disabled = true;
+        try {
+          await api(`/v1/runs/${run.id}/cancel`, { method: "POST" });
+          route();
+        } catch (error) {
+          say(error.message);
+          e.target.disabled = false;
+        }
+      } }, "Cancel the run");
     keep(head, JSON.stringify([run.state]), () => [
       h("div", { class: "bar" }, h("h1", {}, run.pipeline), badge(run.state)),
       h("p", { class: "muted" }, `Run ${short(run.id)} · started ${ago(run.created_at)}`
+        + (run.cancelled_at ? " · cancelled" : "")
         + (run.finished_at ? ` · took ${span(run.created_at, run.finished_at)}` : "")),
-      retry,
+      retry, cancel,
     ]);
     const waiting = steps.filter((s) => s.approval?.state === "waiting");
     keep(asks, JSON.stringify(waiting.map((s) => s.id)), () => waiting.map((s) => decision(run, s)));
-    keep(drawing, JSON.stringify(steps.map((s) => [s.state, s.job, s.approval?.state])), () => [
+    keep(drawing, JSON.stringify(steps.map((s) => [s.state, s.job, s.approval?.state, s.parts?.map((p) => [p.state, p.job])])), () => [
       graph(steps, false),
       h("ul", { class: "steps" }, steps.map((s) => h("li", {},
         s.job ? h("a", { href: `#jobs/${s.job}` }, h("b", {}, s.id)) : h("b", {}, s.id),
@@ -476,7 +495,11 @@ function runView(token, id) {
           // The key's name says more here than its id, which the audit log has.
           : s.approval?.decided_at ? `${s.approval.state} by ${s.approval.decided_by?.replace(/^key \S{36} /, "") || "nobody in time"}`
             + (s.approval.comment ? `: ${s.approval.comment}` : "")
-          : span(s.started_at, s.finished_at)))))),
+          : s.parts ? `${s.parts.filter((p) => p.state === "succeeded").length} of ${s.parts.length} parts done`
+          : span(s.started_at, s.finished_at))),
+        s.parts && h("span", { class: "parts" }, s.parts.map((p) => h(p.job ? "a" : "span",
+          { class: `state ${p.state}`, href: p.job ? `#jobs/${p.job}` : undefined,
+            "aria-label": `${s.id}, part ${p.part + 1} of ${s.parts.length}: ${p.state}` }, String(p.part + 1))))))),
     ]);
     keep(files, JSON.stringify((run.outputs || []).map((o) => o.name)), () => (run.outputs || []).map(output));
     keep(again, run.state, () => run.state !== "running" && can("submit")

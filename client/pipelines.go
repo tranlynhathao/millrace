@@ -36,6 +36,20 @@ type Step struct {
 	StartedAt  *time.Time `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at"`
 	Approval   *Approval  `json:"approval"` // of a step a person decides
+	// Each is set for a step that runs once for each element of a list, with
+	// one entry in Parts for each.
+	Each  string `json:"each"`
+	Parts []Part `json:"parts"`
+}
+
+// Part is one run of a step with Each.
+type Part struct {
+	Part      int    `json:"part"`
+	State     string `json:"state"`
+	Job       string `json:"job"`
+	Attempts  int    `json:"attempts"`
+	ErrorKind string `json:"error_kind"`
+	Error     string `json:"error"`
 }
 
 // Run is a pipeline being run.
@@ -45,9 +59,11 @@ type Run struct {
 	Revision   int        `json:"revision"`
 	State      string     `json:"state"` // running, succeeded or failed
 	Steps      []Step     `json:"steps"`
-	Outputs    []Output   `json:"outputs"` // named step/file
+	Outputs    []Output   `json:"outputs"` // named step/file, or step#N/file of a part
 	CreatedAt  time.Time  `json:"created_at"`
 	FinishedAt *time.Time `json:"finished_at"`
+	// CancelledAt is set for a run that was stopped by someone; it failed.
+	CancelledAt *time.Time `json:"cancelled_at"`
 }
 
 // ApplyPipeline makes a pipeline, or a new revision of one, known. The
@@ -91,6 +107,12 @@ func (c *Client) Runs(ctx context.Context, limit int) ([]Run, error) {
 func (c *Client) RetryRun(ctx context.Context, id string) (Run, error) {
 	var run Run
 	return run, c.call(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(id)+"/retry", nil, nil, &run)
+}
+
+// CancelRun stops a running run: what runs is ended and nothing more starts.
+func (c *Client) CancelRun(ctx context.Context, id string) (Run, error) {
+	var run Run
+	return run, c.call(ctx, http.MethodPost, "/v1/runs/"+url.PathEscape(id)+"/cancel", nil, nil, &run)
 }
 
 // WaitRun polls until the run ends.

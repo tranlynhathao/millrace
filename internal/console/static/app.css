@@ -221,6 +221,8 @@ a:hover .node rect, a:focus-visible .node rect { fill: var(--ground); }
   padding: 0.5rem 0;
   border-top: 1px solid var(--rule);
 }
+.steps .parts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.parts .state { min-width: 2.25rem; text-align: center; text-decoration: none; }
 section > h2 { margin-bottom: 0.75rem; }
 
 .decision { display: grid; gap: 0.5rem; padding: 0.875rem 1rem; border: 2px solid var(--queued); border-radius: 8px; }

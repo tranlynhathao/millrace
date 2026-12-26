@@ -23,6 +23,10 @@ import (
 // MaxSteps is the most steps a pipeline can have.
 const MaxSteps = 64
 
+// MaxParts is the most times one step can run for the elements of a list: as
+// many as a step after it can be given files.
+const MaxParts = tool.MaxInputs
+
 // Pipeline is a pipeline.yaml.
 type Pipeline struct {
 	Name        string      `json:"name"`
@@ -52,6 +56,12 @@ type Step struct {
 	Params map[string]any `json:"params,omitempty"`
 	// After names steps to wait for whose files are not used.
 	After []string `json:"after,omitempty"`
+	// Each is step.field, a list in an earlier step's result: this step then
+	// runs once for every element, which its parameters name $each. A file it
+	// makes is, to the steps after it, the files of all its parts in order.
+	Each string `json:"each,omitempty"`
+	// Parallel is the most parts that run at once; 0 sets no bound of its own.
+	Parallel int `json:"parallel,omitempty"`
 	// Attempts is how often the step is tried before it counts as failed; 0
 	// leaves it to the service.
 	Attempts int `json:"attempts,omitempty"`
@@ -133,7 +143,8 @@ func (p *Pipeline) check() error {
 			return fmt.Errorf("step %s: approve needs a message of at most 500 bytes", s.ID)
 		case a.Timeout < 0 || time.Duration(a.Timeout) > maxWait:
 			return fmt.Errorf("step %s: approve.timeout is at most 720h", s.ID)
-		case len(s.Inputs) > 0 || len(s.Params) > 0 || s.Attempts != 0 || s.Timeout != 0 || s.Cache != nil:
+		case len(s.Inputs) > 0 || len(s.Params) > 0 || s.Attempts != 0 || s.Timeout != 0 || s.Cache != nil ||
+			s.Each != "" || s.Parallel != 0:
 			return fmt.Errorf("step %s: a step that waits for approval takes only after", s.ID)
 		}
 		for _, ref := range s.Inputs {
@@ -150,7 +161,13 @@ func (p *Pipeline) check() error {
 				return fmt.Errorf("step %s: there is no step %q to run after", s.ID, a)
 			}
 		}
+		if err := p.checkEach(s); err != nil {
+			return fmt.Errorf("step %s: %w", s.ID, err)
+		}
 		for key, v := range s.Params {
+			if v == "$each" && s.Each == "" {
+				return fmt.Errorf("step %s: %s: $each is for a step with each", s.ID, key)
+			}
 			if ref, ok := paramRef(v); ok && p.Params[ref] == nil {
 				return fmt.Errorf("step %s: %s: the pipeline has no parameter %q", s.ID, key, ref)
 			}
@@ -178,6 +195,59 @@ func (p *Pipeline) check() error {
 		return fmt.Errorf("params: %w", err)
 	}
 	return nil
+}
+
+var field = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+
+// Source is the step and the field that each names.
+func (s Step) Source() (step, list string) {
+	step, list, _ = strings.Cut(s.Each, ".")
+	return step, list
+}
+
+func (p *Pipeline) checkEach(s Step) error {
+	if s.Each == "" {
+		if s.Parallel != 0 {
+			return errors.New("parallel is for a step with each")
+		}
+		return nil
+	}
+	step, list := s.Source()
+	i := slices.IndexFunc(p.Steps, func(o Step) bool { return o.ID == step })
+	switch {
+	case i < 0 || !field.MatchString(list) || step == s.ID:
+		return fmt.Errorf("each: %q is not a list of an earlier step, written step.field", s.Each)
+	case p.Steps[i].Approve != nil || p.Steps[i].Each != "":
+		return fmt.Errorf("each: %s gives no list: it must be a tool that runs once", step)
+	case s.Parallel < 0 || s.Parallel > MaxParts:
+		return fmt.Errorf("parallel is 0 to %d", MaxParts)
+	}
+	return nil
+}
+
+// Elements reads the list that a step with each runs over from the result of
+// the step it names.
+func (s Step) Elements(result []byte) ([]any, error) {
+	step, list := s.Source()
+	var fields map[string]any
+	if len(result) > 0 {
+		if err := json.Unmarshal(result, &fields); err != nil {
+			return nil, fmt.Errorf("the result of %s: %w", step, err)
+		}
+	}
+	elements, ok := fields[list].([]any)
+	if !ok {
+		return nil, fmt.Errorf("the result of %s has no list %q", step, list)
+	}
+	if len(elements) > MaxParts {
+		return nil, fmt.Errorf("the list %s.%s has %d elements; a step runs at most %d times", step, list, len(elements), MaxParts)
+	}
+	return elements, nil
+}
+
+// Fans reports whether any step runs once for each element of a list.
+func (p *Pipeline) Fans() bool {
+	return slices.ContainsFunc(p.Steps, func(s Step) bool { return s.Each != "" })
 }
 
 // ref reads an input reference: a step's file, or files of the run (step is
@@ -211,6 +281,9 @@ func paramRef(v any) (string, bool) {
 // Needs lists the steps a step waits for.
 func (s Step) Needs() []string {
 	needs := slices.Clone(s.After)
+	if step, _ := s.Source(); step != "" {
+		needs = append(needs, step)
+	}
 	for _, ref := range s.Inputs {
 		if step, _, ok := strings.Cut(ref, "/"); ok {
 			needs = append(needs, step)
@@ -238,7 +311,7 @@ func (p *Pipeline) CheckParams(params json.RawMessage) (json.RawMessage, error) 
 
 // Files returns the files of a step, given those of the run and a way to find
 // what earlier steps made.
-func (p *Pipeline) Files(s Step, inputs []string, made func(step, file string) (string, bool)) ([]string, error) {
+func (p *Pipeline) Files(s Step, inputs []string, made func(step, file string) ([]string, bool)) ([]string, error) {
 	out := []string{}
 	for _, ref := range s.Inputs {
 		switch {
@@ -252,19 +325,19 @@ func (p *Pipeline) Files(s Step, inputs []string, made func(step, file string) (
 			out = append(out, inputs[n])
 		default:
 			step, file, _ := strings.Cut(ref, "/")
-			key, ok := made(step, file)
+			keys, ok := made(step, file)
 			if !ok {
 				return nil, fmt.Errorf("step %s made no file %s", step, file)
 			}
-			out = append(out, key)
+			out = append(out, keys...)
 		}
 	}
 	return out, nil
 }
 
 // Values returns a step's parameters with the run's put where the step refers
-// to them.
-func (s Step) Values(params json.RawMessage) (json.RawMessage, error) {
+// to them, and each where it refers to the element of its part.
+func (s Step) Values(params json.RawMessage, each any) (json.RawMessage, error) {
 	run := map[string]any{}
 	if len(params) > 0 {
 		if err := json.Unmarshal(params, &run); err != nil {
@@ -278,6 +351,8 @@ func (s Step) Values(params json.RawMessage) (json.RawMessage, error) {
 	for key, v := range values {
 		if ref, ok := paramRef(v); ok {
 			values[key] = run[ref]
+		} else if v == "$each" {
+			values[key] = each
 		}
 	}
 	return json.Marshal(values)
@@ -296,9 +371,9 @@ func (p *Pipeline) Check(tools map[string]*tool.Tool, params json.RawMessage, in
 			return fmt.Errorf("step %s: there is no tool %q", s.ID, s.Tool)
 		}
 		var err error
-		if params != nil {
+		if params != nil && s.Each == "" { // the elements are not known yet
 			var values json.RawMessage
-			if values, err = s.Values(params); err == nil {
+			if values, err = s.Values(params, nil); err == nil {
 				_, err = t.CheckParams(values)
 			}
 		}
@@ -310,12 +385,16 @@ func (p *Pipeline) Check(tools map[string]*tool.Tool, params json.RawMessage, in
 		if err != nil {
 			return fmt.Errorf("step %s: %w", s.ID, err)
 		}
-		in, err := p.Files(s, files, func(step, file string) (string, bool) {
+		unknown := false
+		in, err2 := p.Files(s, files, func(step, file string) ([]string, bool) {
 			i := slices.IndexFunc(p.Steps, func(o Step) bool { return o.ID == step })
+			unknown = unknown || p.Steps[i].Each != ""
 			made := tools[p.Steps[i].Tool]
-			return "", made != nil && slices.ContainsFunc(made.Outputs, func(o tool.Output) bool { return o.Name == file })
+			return []string{""}, made != nil && slices.ContainsFunc(made.Outputs, func(o tool.Output) bool { return o.Name == file })
 		})
-		if err == nil {
+		err = errors.Join(err, err2)
+		// How many files the parts of a step make is known only when they have.
+		if err == nil && !unknown {
 			err = t.CheckInputs(len(in))
 		}
 		if err != nil {
