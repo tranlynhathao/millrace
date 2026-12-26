@@ -29,5 +29,6 @@ jobs:
             python -c "import onnxruntime as o; print(o.__version__, o.get_available_providers())"
             ldd /usr/local/lib/python3.13/site-packages/onnxruntime/capi/libonnxruntime_providers_cuda.so >/tmp/ldd
             grep -E "cuda|cublas|cudnn|cufft" /tmp/ldd
-            ! grep "not found" /tmp/ldd'
+            # libcuda.so.1 is the driver, which the host gives a container with a GPU.
+            ! grep "not found" /tmp/ldd | grep -v libcuda.so.1'
           docker image ls ${{ matrix.tool }}:gpu
