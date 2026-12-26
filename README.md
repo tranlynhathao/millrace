@@ -146,7 +146,8 @@ helm upgrade millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --ver
 An upgrade replaces the pods while they serve, and `helm rollback` puts the release before back. The rule that allows
 it: **a migration only adds** ([a test](internal/store/migrations_test.go) refuses the rest), and a release reads tool
 manifests a newer one registered. CI upgrades from v0.4.0 under load, rolls back and upgrades again
-([`test/upgrade`](test/upgrade)). From v0.4.0, check the kernel of your nodes first: the new workers need 6.12.
+([`test/upgrade`](test/upgrade)). From v0.4.0, check the kernel of your nodes first: the new workers need 6.12. After going back from 0.6 to 0.5, calls on a workspace wait for
+the upgrade and hold back that project's other `run-python` jobs.
 
 ## How the promises are checked
 
@@ -156,9 +157,11 @@ manifests a newer one registered. CI upgrades from v0.4.0 under load, rolls back
   also found a real one: a worker late with its heartbeat could put a project over its limit of running jobs.
 - **Random faults.** [`test/chaos`](test/chaos) kills the API, workers, NATS and Postgres and cuts the network between
   them under load, then asks the database and the webhook receiver: did every accepted job end exactly once, was any
-  result changed afterwards, was every webhook heard, every approval counted once? A
-  [30-minute run](test/chaos/results/2026-12-25-30min.log) took 2,033 jobs and 185 pipeline
-  runs through 162 kills and pauses and 81 network cuts, and the answer was yes to each.
+  result changed afterwards, was every webhook heard, every approval counted once, and does each workspace hold the line
+  of every successful call once, in order? A
+  [30-minute run](test/chaos/results/2026-12-26-30min-workspaces.log) took 3,553 jobs, 1,202 of them on workspaces, and
+  218 pipeline runs through 145 kills and pauses and 102 network cuts, and the answer was yes to each. Two jobs died
+  after five lost attempts and were reported failed.
 
 ## Measured
 
