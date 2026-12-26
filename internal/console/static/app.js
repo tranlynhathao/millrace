@@ -481,7 +481,7 @@ function runView(token, id) {
       h("p", { class: "muted" }, `Run ${short(run.id)} · started ${ago(run.created_at)}`
         + (run.cancelled_at ? " · cancelled" : "")
         + (run.finished_at ? ` · took ${span(run.created_at, run.finished_at)}` : "")),
-      retry, cancel,
+      (retry || cancel) && h("div", { class: "actions" }, retry, cancel),
     ]);
     const waiting = steps.filter((s) => s.approval?.state === "waiting");
     keep(asks, JSON.stringify(waiting.map((s) => s.id)), () => waiting.map((s) => decision(run, s)));
@@ -498,7 +498,7 @@ function runView(token, id) {
           : span(s.started_at, s.finished_at))),
         s.parts && h("span", { class: "parts" }, s.parts.map((p) => h(p.job ? "a" : "span",
           { class: `state ${p.state}`, href: p.job ? `#jobs/${p.job}` : undefined,
-            "aria-label": `${s.id}, part ${p.part + 1} of ${s.parts.length}: ${p.state}` }, String(p.part + 1))))))),
+            "aria-label": `${s.id}, part ${p.part} of 0 to ${s.parts.length - 1}: ${p.state}` }, String(p.part))))))),
     ]);
     keep(files, JSON.stringify((run.outputs || []).map((o) => o.name)), () => (run.outputs || []).map(output));
     keep(again, run.state, () => run.state !== "running" && can("submit")
