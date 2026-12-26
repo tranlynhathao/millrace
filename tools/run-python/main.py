@@ -11,6 +11,7 @@ import contextlib
 import hashlib
 import io
 import json
+import linecache
 import os
 import sys
 import tempfile
@@ -19,6 +20,7 @@ import zipfile
 from pathlib import Path
 
 KEPT = 1 << 20  # of what the code prints
+SHOWN = 16 << 10  # of that, in the job's result
 RESULT = 1 << 16  # of result.json, which becomes the job's result
 
 
@@ -35,6 +37,14 @@ class Tee(io.TextIOBase):
 
     def flush(self):
         sys.__stderr__.flush()
+
+
+def shown(text: str) -> str:
+    """Its start and, mostly, its end: where a program says what it found or why it failed."""
+    if len(text) <= SHOWN:
+        return text
+    left = len(text) - SHOWN
+    return f"{text[: SHOWN // 4]}\n[{left} characters left out; output.txt has them]\n{text[-3 * SHOWN // 4 :]}"
 
 
 def contents(folder: Path) -> dict[str, bytes]:
@@ -66,16 +76,20 @@ def main(out: Path, code: str, files: list[str]) -> int:
     said, failure = Tee(), None
     with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
         try:
-            exec(compile(code, "code.py", "exec"), {"__name__": "__main__"})
+            # So that a traceback shows the caller's own lines.
+            linecache.cache["<code>"] = (len(code), None, code.splitlines(True), "<code>")
+            exec(compile(code, "<code>", "exec"), {"__name__": "__main__"})
         except SystemExit as e:
             if e.code not in (None, 0):
                 failure = f"the code ended with {e.code!r}"
         except BaseException as e:  # whatever it raised is the job's answer
-            traceback.print_exc()
+            traceback.print_exception(e.with_traceback(e.__traceback__.tb_next))  # without this file's frame
             failure = f"{type(e).__name__}: {e}"
     if failure:
         sys.stderr.flush()
-        print(json.dumps({"error": "code_failed", "message": failure[:2000]}))
+        # With the end of what was printed, the traceback in it: a caller may not be able to read the job's log.
+        message = f"{failure[:500]}\n{said.kept.getvalue()[-1500:]}".strip()
+        print(json.dumps({"error": "code_failed", "message": message}))
         return 2
     written = [name for name, digest in contents(folder).items() if before.get(name) != digest]
     answer = {}
@@ -90,6 +104,9 @@ def main(out: Path, code: str, files: list[str]) -> int:
         for name in written:
             if name != "output.txt":
                 archive.write(folder / name, name)
+    printed = said.kept.getvalue()
+    if printed:
+        answer = {"output": shown(printed)} | answer  # the code's own `output` wins
     print(json.dumps(answer | {"files": len(written)}))
     return 0
 
