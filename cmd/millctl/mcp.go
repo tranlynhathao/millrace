@@ -44,8 +44,12 @@ func serveMCP(ctx context.Context, c *client.Client, args []string) error {
 		return err
 	}
 	server := mcp.NewServer(&mcp.Implementation{Name: "millrace", Version: "1"}, nil)
+	at, err := filepath.Abs(*folder)
+	if err != nil {
+		return err
+	}
 	for _, t := range tools {
-		server.AddTool(describe(t), func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		server.AddTool(describe(t, at), func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 			text, err := call(ctx, c, root, t, r.Params.Arguments)
 			if err != nil { // for the agent to read and act on
 				return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: err.Error()}}}, nil
@@ -57,14 +61,16 @@ func serveMCP(ctx context.Context, c *client.Client, args []string) error {
 }
 
 // describe turns a tool into one an agent can call: its parameters, the files
-// to work on and the folder for what it makes.
-func describe(t client.Tool) *mcp.Tool {
+// to work on and the folder for what it makes, both inside root.
+func describe(t client.Tool, root string) *mcp.Tool {
 	schema := t.Params.CloneSchemas()
 	schema.Properties["files"] = &jsonschema.Schema{Type: "array", Items: &jsonschema.Schema{Type: "string"},
 		MinItems: &t.Inputs.Min, MaxItems: &t.Inputs.Max,
-		Description: t.Inputs.Description + " Paths of files of type " + strings.Join(t.Inputs.Types, ", ") + "."}
+		Description: t.Inputs.Description + " Give their paths on this machine, inside " + root +
+			"; they are sent to the tool for you." + of(t.Inputs.Types)}
 	schema.Properties["folder"] = &jsonschema.Schema{Type: "string",
-		Description: "Folder to write the results to. It is made if it does not exist."}
+		Description: "Folder to write the results to, inside " + root + ": `.` for that folder itself. It is made if " +
+			"it does not exist."}
 	schema.Required = append(schema.Required, "folder")
 	if t.Inputs.Min > 0 {
 		schema.Required = append(schema.Required, "files")
@@ -84,6 +90,14 @@ func describe(t client.Tool) *mcp.Tool {
 		"that is there already is replaced only with `overwrite: true`; hidden files and folders are never unpacked. " +
 		"The answer lists the files written and gives the text of the small ones."
 	return &mcp.Tool{Name: t.Name, Description: text, InputSchema: schema}
+}
+
+// of names the types a tool reads, when it holds its files to some.
+func of(types []string) string {
+	if len(types) == 0 {
+		return ""
+	}
+	return " Only files of type " + strings.Join(types, ", ") + "."
 }
 
 func call(ctx context.Context, c *client.Client, root *os.Root, t client.Tool, arguments json.RawMessage) (string, error) {
@@ -168,19 +182,27 @@ func call(ctx context.Context, c *client.Client, root *os.Root, t client.Tool, a
 }
 
 // inside turns a path the agent gave, absolute or not, into one relative to
-// root. The root itself then refuses to leave its folder, links included.
+// root. The root itself then refuses to leave its folder, links included; this
+// says so first, in words an agent can act on.
 func inside(root *os.Root, path string) (string, error) {
 	if path == "" {
 		return "", errors.New("a path is empty")
-	}
-	if !filepath.IsAbs(path) {
-		return path, nil
 	}
 	base, err := filepath.Abs(root.Name())
 	if err != nil {
 		return "", err
 	}
-	return filepath.Rel(base, path)
+	rel := filepath.Clean(path)
+	if filepath.IsAbs(path) {
+		if rel, err = filepath.Rel(base, path); err != nil {
+			return "", err
+		}
+	}
+	if !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("%s is outside %s: only paths inside that folder can be used, `.` being the folder itself",
+			path, base)
+	}
+	return rel, nil
 }
 
 const (
