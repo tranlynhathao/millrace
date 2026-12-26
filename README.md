@@ -157,8 +157,8 @@ pipelines that use `each` cannot be read, and calls on a workspace wait, holding
 - **Random faults.** [`test/chaos`](test/chaos) kills the API, workers, NATS and Postgres and cuts the network under
   load, then checks that every accepted job ended once, no result changed, every webhook was heard, every approval counted
   once, and runs in parts and workspaces gathered each piece once. A
-  [30-minute run](test/chaos/results/2026-12-26-30min-parts.log): 3,080 jobs, 186 runs, 185 kills and pauses, 62 cuts, all
-  kept; three jobs died after five lost attempts and were reported failed.
+  [30-minute run](test/chaos/results/2026-12-26-30min-v060.log): 3,417 jobs, 207 runs, 156 kills and pauses, 94 cuts, all
+  kept; four jobs died after five lost attempts and were reported failed.
 
 ## Measured
 

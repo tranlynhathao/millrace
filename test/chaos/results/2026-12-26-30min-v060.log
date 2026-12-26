@@ -1,0 +1,287 @@
+=== RUN   TestPromisesHoldUnderFaults
+    chaos_test.go:163: 30 minutes, seed 1798262724
+    chaos_test.go:332: 06:05:09 kill api: millrace-api2-1 for 4s
+    chaos_test.go:332: 06:05:11 cut: millrace-run-python-3 from millrace-nats-1 for 26s
+    chaos_test.go:332: 06:05:20 cut: millrace-run-python-2 from millrace-postgres-1 for 5s
+    chaos_test.go:332: 06:05:25 cut: millrace-run-python-2 from millrace-nats-1 for 23s
+    chaos_test.go:332: 06:05:32 kill postgres: millrace-postgres-1 for 3s
+    chaos_test.go:332: 06:05:41 cut: millrace-run-python-2 from millrace-postgres-1 for 9s
+    chaos_test.go:332: 06:05:52 kill worker: millrace-run-python-2 for 14s
+    chaos_test.go:332: 06:05:56 kill worker: millrace-run-python-3 for 23s
+    chaos_test.go:332: 06:06:00 cut: millrace-api-1 from millrace-postgres-1 for 25s
+    chaos_test.go:332: 06:06:08 kill postgres: millrace-postgres-1 for 12s
+    chaos_test.go:332: 06:06:16 kill worker: millrace-run-python-3 for 17s
+    chaos_test.go:332: 06:06:19 kill api: millrace-api-1 for 13s
+    chaos_test.go:332: 06:06:23 kill api: millrace-api2-1 for 21s
+    chaos_test.go:332: 06:06:26 kill worker: millrace-run-python-1 for 3s
+    chaos_test.go:332: 06:06:36 kill worker: millrace-run-python-1 for 3s
+    chaos_test.go:332: 06:06:47 kill nats: millrace-nats-1 for 21s
+    chaos_test.go:332: 06:06:49 kill postgres: millrace-postgres-1 for 17s
+    chaos_test.go:332: 06:06:58 kill worker: millrace-run-python-1 for 23s
+    chaos_test.go:332: 06:07:03 cut skipped: millrace-run-python-1 from millrace-nats-1 for 4s
+    chaos_test.go:332: 06:07:06 kill postgres: millrace-postgres-1 for 9s
+    chaos_test.go:332: 06:07:17 kill worker: millrace-run-python-1 for 14s
+    chaos_test.go:332: 06:07:21 pause worker: millrace-run-python-1 for 14s
+    chaos_test.go:332: 06:07:32 pause worker: millrace-run-python-2 for 19s
+    chaos_test.go:332: 06:07:41 cut: millrace-run-python-3 from millrace-s3-1 for 26s
+    chaos_test.go:332: 06:07:50 cut: millrace-api-1 from millrace-postgres-1 for 6s
+    chaos_test.go:332: 06:08:00 kill nats: millrace-nats-1 for 21s
+    chaos_test.go:332: 06:08:06 kill worker: millrace-run-python-3 for 15s
+    chaos_test.go:332: 06:08:09 cut: millrace-run-python-2 from millrace-postgres-1 for 25s
+    chaos_test.go:332: 06:08:16 kill worker: millrace-run-python-1 for 11s
+    chaos_test.go:332: 06:08:18 cut skipped: millrace-run-python-2 from millrace-nats-1 for 15s
+    chaos_test.go:332: 06:08:26 cut: millrace-api2-1 from millrace-postgres-1 for 16s
+    chaos_test.go:332: 06:08:29 kill nats: millrace-nats-1 for 7s
+    chaos_test.go:332: 06:08:33 kill worker: millrace-run-python-2 for 26s
+    chaos_test.go:332: 06:08:42 cut: millrace-api2-1 from millrace-nats-1 for 6s
+    chaos_test.go:332: 06:08:53 cut skipped: millrace-run-python-2 from millrace-s3-1 for 10s
+    chaos_test.go:332: 06:09:04 cut: millrace-api2-1 from millrace-postgres-1 for 19s
+    chaos_test.go:332: 06:09:12 kill worker: millrace-run-python-2 for 3s
+    chaos_test.go:332: 06:09:19 kill worker: millrace-run-python-2 for 10s
+    chaos_test.go:332: 06:09:29 kill worker: millrace-run-python-3 for 16s
+    chaos_test.go:332: 06:09:32 kill worker: millrace-run-python-1 for 23s
+    chaos_test.go:332: 06:09:38 kill postgres: millrace-postgres-1 for 14s
+    chaos_test.go:332: 06:09:41 kill nats: millrace-nats-1 for 5s
+    chaos_test.go:332: 06:09:50 pause worker: millrace-run-python-1 for 9s
+    chaos_test.go:332: 06:09:54 cut skipped: millrace-run-python-3 from millrace-postgres-1 for 20s
+    chaos_test.go:332: 06:10:02 cut: millrace-run-python-2 from millrace-nats-1 for 12s
+    chaos_test.go:332: 06:10:12 kill postgres: millrace-postgres-1 for 17s
+    chaos_test.go:332: 06:10:22 cut skipped: millrace-run-python-2 from millrace-postgres-1 for 12s
+    chaos_test.go:332: 06:10:24 kill api: millrace-api2-1 for 9s
+    chaos_test.go:332: 06:10:31 cut: millrace-run-python-3 from millrace-postgres-1 for 18s
+    chaos_test.go:332: 06:10:35 cut: millrace-run-python-2 from millrace-postgres-1 for 23s
+    chaos_test.go:332: 06:10:45 cut: millrace-run-python-3 from millrace-postgres-1 for 17s
+    chaos_test.go:332: 06:10:49 pause worker: millrace-run-python-2 for 7s
+    chaos_test.go:332: 06:10:54 cut: millrace-run-python-1 from millrace-postgres-1 for 17s
+    chaos_test.go:332: 06:11:06 kill worker: millrace-run-python-3 for 13s
+    chaos_test.go:332: 06:11:11 cut: millrace-api-1 from millrace-nats-1 for 8s
+    chaos_test.go:332: 06:11:14 kill api: millrace-api2-1 for 13s
+    chaos_test.go:332: 06:11:25 kill api: millrace-api2-1 for 8s
+    chaos_test.go:332: 06:11:27 pause worker: millrace-run-python-2 for 22s
+    chaos_test.go:332: 06:11:38 cut: millrace-run-python-1 from millrace-s3-1 for 15s
+    chaos_test.go:332: 06:11:41 pause worker: millrace-run-python-2 for 24s
+    chaos_test.go:332: 06:11:43 kill worker: millrace-run-python-2 for 19s
+    chaos_test.go:332: 06:11:54 kill nats: millrace-nats-1 for 12s
+    chaos_test.go:332: 06:11:59 kill worker: millrace-run-python-3 for 16s
+    chaos_test.go:332: 06:12:09 kill api: millrace-api2-1 for 11s
+    chaos_test.go:332: 06:12:15 cut skipped: millrace-api2-1 from millrace-nats-1 for 11s
+    chaos_test.go:332: 06:12:22 cut: millrace-run-python-2 from millrace-nats-1 for 24s
+    chaos_test.go:332: 06:12:24 kill worker: millrace-run-python-1 for 9s
+    chaos_test.go:332: 06:12:35 kill api: millrace-api2-1 for 10s
+    chaos_test.go:332: 06:12:47 cut: millrace-run-python-1 from millrace-s3-1 for 18s
+    chaos_test.go:332: 06:12:49 pause worker: millrace-run-python-3 for 7s
+    chaos_test.go:332: 06:12:52 cut: millrace-api2-1 from millrace-nats-1 for 16s
+    chaos_test.go:332: 06:12:55 cut: millrace-run-python-1 from millrace-nats-1 for 21s
+    chaos_test.go:332: 06:13:06 kill api: millrace-api2-1 for 25s
+    chaos_test.go:332: 06:13:15 cut: millrace-run-python-3 from millrace-s3-1 for 12s
+    chaos_test.go:332: 06:13:25 cut: millrace-api-1 from millrace-postgres-1 for 8s
+    chaos_test.go:332: 06:13:33 kill worker: millrace-run-python-2 for 3s
+    chaos_test.go:332: 06:13:41 kill nats: millrace-nats-1 for 24s
+    chaos_test.go:332: 06:13:44 kill api: millrace-api-1 for 26s
+    chaos_test.go:332: 06:13:48 pause worker: millrace-run-python-1 for 5s
+    chaos_test.go:332: 06:13:59 kill api: millrace-api2-1 for 15s
+    chaos_test.go:332: 06:14:04 kill api: millrace-api2-1 for 8s
+    chaos_test.go:332: 06:14:13 cut: millrace-run-python-3 from millrace-postgres-1 for 25s
+    chaos_test.go:332: 06:14:16 cut: millrace-run-python-2 from millrace-nats-1 for 16s
+    chaos_test.go:332: 06:14:20 cut: millrace-run-python-1 from millrace-nats-1 for 22s
+    chaos_test.go:332: 06:14:27 cut: millrace-run-python-1 from millrace-postgres-1 for 3s
+    chaos_test.go:332: 06:14:34 cut: millrace-run-python-3 from millrace-nats-1 for 8s
+    chaos_test.go:332: 06:14:38 cut: millrace-run-python-1 from millrace-postgres-1 for 6s
+    chaos_test.go:332: 06:14:49 cut: millrace-api2-1 from millrace-postgres-1 for 16s
+    chaos_test.go:332: 06:14:59 cut: millrace-run-python-3 from millrace-postgres-1 for 10s
+    chaos_test.go:332: 06:15:10 cut: millrace-run-python-3 from millrace-nats-1 for 8s
+    chaos_test.go:332: 06:15:14 cut: millrace-run-python-2 from millrace-s3-1 for 8s
+    chaos_test.go:332: 06:15:25 cut: millrace-run-python-3 from millrace-postgres-1 for 9s
+    chaos_test.go:332: 06:15:30 pause worker: millrace-run-python-2 for 21s
+    chaos_test.go:332: 06:15:39 cut: millrace-run-python-2 from millrace-nats-1 for 23s
+    chaos_test.go:332: 06:15:47 cut: millrace-api2-1 from millrace-nats-1 for 17s
+    chaos_test.go:332: 06:15:53 cut: millrace-api-1 from millrace-nats-1 for 24s
+    chaos_test.go:332: 06:16:01 cut: millrace-api-1 from millrace-postgres-1 for 17s
+    chaos_test.go:332: 06:16:11 cut: millrace-run-python-1 from millrace-s3-1 for 23s
+    chaos_test.go:332: 06:16:13 cut: millrace-run-python-3 from millrace-nats-1 for 10s
+    chaos_test.go:332: 06:16:24 kill postgres: millrace-postgres-1 for 12s
+    chaos_test.go:332: 06:16:34 kill postgres: millrace-postgres-1 for 13s
+    chaos_test.go:332: 06:16:42 cut: millrace-api2-1 from millrace-postgres-1 for 4s
+    chaos_test.go:332: 06:16:49 kill worker: millrace-run-python-3 for 4s
+    chaos_test.go:332: 06:16:57 kill api: millrace-api2-1 for 18s
+    chaos_test.go:332: 06:17:04 pause worker: millrace-run-python-3 for 24s
+    chaos_test.go:332: 06:17:10 kill postgres: millrace-postgres-1 for 10s
+    chaos_test.go:332: 06:17:22 kill nats: millrace-nats-1 for 25s
+    chaos_test.go:332: 06:17:27 cut skipped: millrace-api2-1 from millrace-nats-1 for 14s
+    chaos_test.go:332: 06:17:37 cut skipped: millrace-run-python-2 from millrace-nats-1 for 26s
+    chaos_test.go:332: 06:17:46 kill api: millrace-api2-1 for 21s
+    chaos_test.go:332: 06:17:48 kill worker: millrace-run-python-1 for 13s
+    chaos_test.go:332: 06:17:52 kill worker: millrace-run-python-1 for 12s
+    chaos_test.go:332: 06:18:02 pause worker: millrace-run-python-3 for 8s
+    chaos_test.go:332: 06:18:12 cut: millrace-run-python-3 from millrace-postgres-1 for 16s
+    chaos_test.go:332: 06:18:17 cut: millrace-api2-1 from millrace-nats-1 for 17s
+    chaos_test.go:332: 06:18:21 kill worker: millrace-run-python-1 for 6s
+    chaos_test.go:332: 06:18:30 kill postgres: millrace-postgres-1 for 15s
+    chaos_test.go:332: 06:18:35 pause worker: millrace-run-python-1 for 4s
+    chaos_test.go:332: 06:18:44 cut skipped: millrace-run-python-1 from millrace-postgres-1 for 7s
+    chaos_test.go:332: 06:18:52 cut: millrace-run-python-3 from millrace-nats-1 for 19s
+    chaos_test.go:332: 06:18:54 kill worker: millrace-run-python-2 for 3s
+    chaos_test.go:332: 06:19:05 kill nats: millrace-nats-1 for 3s
+    chaos_test.go:332: 06:19:14 cut: millrace-api-1 from millrace-nats-1 for 6s
+    chaos_test.go:332: 06:19:20 pause worker: millrace-run-python-3 for 15s
+    chaos_test.go:332: 06:19:22 pause worker: millrace-run-python-3 for 18s
+    chaos_test.go:332: 06:19:27 cut: millrace-run-python-3 from millrace-nats-1 for 6s
+    chaos_test.go:332: 06:19:29 kill worker: millrace-run-python-2 for 23s
+    chaos_test.go:332: 06:19:38 cut: millrace-api-1 from millrace-nats-1 for 20s
+    chaos_test.go:332: 06:19:42 kill nats: millrace-nats-1 for 17s
+    chaos_test.go:332: 06:19:50 cut: millrace-api2-1 from millrace-postgres-1 for 4s
+    chaos_test.go:332: 06:19:57 kill api: millrace-api-1 for 27s
+    chaos_test.go:332: 06:20:05 kill api: millrace-api2-1 for 9s
+    chaos_test.go:332: 06:20:10 kill api: millrace-api2-1 for 9s
+    chaos_test.go:332: 06:20:19 cut: millrace-api2-1 from millrace-postgres-1 for 14s
+    chaos_test.go:332: 06:20:27 kill postgres: millrace-postgres-1 for 4s
+    chaos_test.go:332: 06:20:36 kill worker: millrace-run-python-2 for 15s
+    chaos_test.go:332: 06:20:44 kill worker: millrace-run-python-1 for 23s
+    chaos_test.go:332: 06:20:52 pause worker: millrace-run-python-2 for 17s
+    chaos_test.go:332: 06:21:02 kill postgres: millrace-postgres-1 for 4s
+    chaos_test.go:332: 06:21:09 kill api: millrace-api-1 for 14s
+    chaos_test.go:332: 06:21:20 kill postgres: millrace-postgres-1 for 8s
+    chaos_test.go:332: 06:21:31 kill nats: millrace-nats-1 for 27s
+    chaos_test.go:332: 06:21:34 cut skipped: millrace-run-python-1 from millrace-nats-1 for 13s
+    chaos_test.go:332: 06:21:36 kill worker: millrace-run-python-3 for 14s
+    chaos_test.go:332: 06:21:40 kill nats: millrace-nats-1 for 24s
+    chaos_test.go:332: 06:21:46 kill worker: millrace-run-python-2 for 27s
+    chaos_test.go:332: 06:21:57 kill postgres: millrace-postgres-1 for 4s
+    chaos_test.go:332: 06:22:08 kill postgres: millrace-postgres-1 for 13s
+    chaos_test.go:332: 06:22:10 kill api: millrace-api2-1 for 9s
+    chaos_test.go:332: 06:22:17 kill api: millrace-api2-1 for 8s
+    chaos_test.go:332: 06:22:24 kill worker: millrace-run-python-1 for 8s
+    chaos_test.go:332: 06:22:35 pause worker: millrace-run-python-3 for 26s
+    chaos_test.go:332: 06:22:40 kill worker: millrace-run-python-3 for 16s
+    chaos_test.go:332: 06:22:51 cut: millrace-run-python-1 from millrace-s3-1 for 15s
+    chaos_test.go:332: 06:22:56 cut: millrace-api2-1 from millrace-postgres-1 for 24s
+    chaos_test.go:332: 06:23:04 cut: millrace-run-python-2 from millrace-nats-1 for 6s
+    chaos_test.go:332: 06:23:11 kill nats: millrace-nats-1 for 13s
+    chaos_test.go:332: 06:23:15 kill postgres: millrace-postgres-1 for 27s
+    chaos_test.go:332: 06:23:18 kill worker: millrace-run-python-3 for 13s
+    chaos_test.go:332: 06:23:22 kill nats: millrace-nats-1 for 24s
+    chaos_test.go:332: 06:23:24 kill worker: millrace-run-python-3 for 23s
+    chaos_test.go:332: 06:23:32 cut skipped: millrace-api2-1 from millrace-postgres-1 for 5s
+    chaos_test.go:332: 06:23:42 cut: millrace-run-python-2 from millrace-s3-1 for 27s
+    chaos_test.go:332: 06:23:53 pause worker: millrace-run-python-1 for 18s
+    chaos_test.go:332: 06:24:02 pause worker: millrace-run-python-3 for 24s
+    chaos_test.go:332: 06:24:12 pause worker: millrace-run-python-1 for 23s
+    chaos_test.go:332: 06:24:20 cut: millrace-run-python-2 from millrace-postgres-1 for 16s
+    chaos_test.go:332: 06:24:31 cut: millrace-api2-1 from millrace-nats-1 for 26s
+    chaos_test.go:332: 06:24:33 cut: millrace-api2-1 from millrace-postgres-1 for 18s
+    chaos_test.go:332: 06:24:38 cut: millrace-run-python-1 from millrace-postgres-1 for 25s
+    chaos_test.go:332: 06:24:45 kill nats: millrace-nats-1 for 21s
+    chaos_test.go:332: 06:24:47 kill nats: millrace-nats-1 for 19s
+    chaos_test.go:332: 06:24:50 kill postgres: millrace-postgres-1 for 26s
+    chaos_test.go:332: 06:25:00 kill api: millrace-api-1 for 23s
+    chaos_test.go:332: 06:25:05 cut: millrace-run-python-3 from millrace-s3-1 for 12s
+    chaos_test.go:332: 06:25:16 cut skipped: millrace-api-1 from millrace-postgres-1 for 23s
+    chaos_test.go:332: 06:25:18 pause worker: millrace-run-python-3 for 16s
+    chaos_test.go:332: 06:25:24 kill worker: millrace-run-python-2 for 26s
+    chaos_test.go:332: 06:25:35 cut: millrace-api-1 from millrace-postgres-1 for 19s
+    chaos_test.go:332: 06:25:41 kill worker: millrace-run-python-2 for 13s
+    chaos_test.go:332: 06:25:48 cut: millrace-run-python-1 from millrace-s3-1 for 25s
+    chaos_test.go:332: 06:25:56 kill postgres: millrace-postgres-1 for 12s
+    chaos_test.go:332: 06:26:05 cut skipped: millrace-api-1 from millrace-postgres-1 for 11s
+    chaos_test.go:332: 06:26:16 kill postgres: millrace-postgres-1 for 11s
+    chaos_test.go:332: 06:26:23 cut: millrace-run-python-2 from millrace-nats-1 for 13s
+    chaos_test.go:332: 06:26:28 kill postgres: millrace-postgres-1 for 6s
+    chaos_test.go:332: 06:26:31 cut: millrace-run-python-1 from millrace-s3-1 for 21s
+    chaos_test.go:332: 06:26:41 pause worker: millrace-run-python-2 for 16s
+    chaos_test.go:332: 06:26:48 kill postgres: millrace-postgres-1 for 4s
+    chaos_test.go:332: 06:26:55 kill nats: millrace-nats-1 for 7s
+    chaos_test.go:332: 06:26:57 kill worker: millrace-run-python-2 for 4s
+    chaos_test.go:332: 06:27:02 cut: millrace-api2-1 from millrace-postgres-1 for 8s
+    chaos_test.go:332: 06:27:07 kill postgres: millrace-postgres-1 for 15s
+    chaos_test.go:332: 06:27:16 cut skipped: millrace-api-1 from millrace-postgres-1 for 16s
+    chaos_test.go:332: 06:27:25 cut: millrace-run-python-3 from millrace-nats-1 for 19s
+    chaos_test.go:332: 06:27:36 kill postgres: millrace-postgres-1 for 7s
+    chaos_test.go:332: 06:27:38 cut skipped: millrace-api2-1 from millrace-postgres-1 for 21s
+    chaos_test.go:332: 06:27:47 kill worker: millrace-run-python-3 for 13s
+    chaos_test.go:332: 06:27:50 cut: millrace-api-1 from millrace-nats-1 for 5s
+    chaos_test.go:332: 06:27:55 cut: millrace-api2-1 from millrace-postgres-1 for 26s
+    chaos_test.go:332: 06:28:01 kill api: millrace-api2-1 for 24s
+    chaos_test.go:332: 06:28:05 cut: millrace-run-python-1 from millrace-s3-1 for 10s
+    chaos_test.go:332: 06:28:07 cut: millrace-run-python-3 from millrace-postgres-1 for 17s
+    chaos_test.go:332: 06:28:13 kill worker: millrace-run-python-1 for 7s
+    chaos_test.go:332: 06:28:17 cut skipped: millrace-run-python-1 from millrace-nats-1 for 16s
+    chaos_test.go:332: 06:28:20 kill nats: millrace-nats-1 for 3s
+    chaos_test.go:332: 06:28:26 kill postgres: millrace-postgres-1 for 23s
+    chaos_test.go:332: 06:28:29 cut: millrace-run-python-3 from millrace-s3-1 for 13s
+    chaos_test.go:332: 06:28:40 kill postgres: millrace-postgres-1 for 4s
+    chaos_test.go:332: 06:28:46 cut: millrace-api-1 from millrace-postgres-1 for 22s
+    chaos_test.go:332: 06:28:48 cut: millrace-api-1 from millrace-nats-1 for 22s
+    chaos_test.go:332: 06:28:53 cut: millrace-run-python-2 from millrace-s3-1 for 12s
+    chaos_test.go:332: 06:28:57 cut: millrace-api2-1 from millrace-nats-1 for 11s
+    chaos_test.go:332: 06:29:02 cut: millrace-api2-1 from millrace-nats-1 for 3s
+    chaos_test.go:332: 06:29:10 pause worker: millrace-run-python-3 for 9s
+    chaos_test.go:332: 06:29:15 kill worker: millrace-run-python-1 for 12s
+    chaos_test.go:332: 06:29:25 cut: millrace-api-1 from millrace-postgres-1 for 12s
+    chaos_test.go:332: 06:29:32 kill nats: millrace-nats-1 for 5s
+    chaos_test.go:332: 06:29:41 kill worker: millrace-run-python-3 for 25s
+    chaos_test.go:332: 06:29:49 cut: millrace-run-python-1 from millrace-nats-1 for 25s
+    chaos_test.go:332: 06:29:53 kill postgres: millrace-postgres-1 for 4s
+    chaos_test.go:332: 06:30:03 cut: millrace-api-1 from millrace-postgres-1 for 15s
+    chaos_test.go:332: 06:30:08 kill nats: millrace-nats-1 for 25s
+    chaos_test.go:332: 06:30:16 pause worker: millrace-run-python-1 for 23s
+    chaos_test.go:332: 06:30:19 kill api: millrace-api2-1 for 16s
+    chaos_test.go:332: 06:30:28 cut skipped: millrace-api2-1 from millrace-postgres-1 for 21s
+    chaos_test.go:332: 06:30:32 kill api: millrace-api-1 for 23s
+    chaos_test.go:332: 06:30:43 cut skipped: millrace-api-1 from millrace-postgres-1 for 11s
+    chaos_test.go:332: 06:30:49 cut: millrace-run-python-2 from millrace-postgres-1 for 16s
+    chaos_test.go:332: 06:30:54 kill postgres: millrace-postgres-1 for 25s
+    chaos_test.go:332: 06:30:56 kill worker: millrace-run-python-2 for 14s
+    chaos_test.go:332: 06:31:02 kill worker: millrace-run-python-2 for 21s
+    chaos_test.go:332: 06:31:08 cut: millrace-api2-1 from millrace-nats-1 for 16s
+    chaos_test.go:332: 06:31:10 kill postgres: millrace-postgres-1 for 18s
+    chaos_test.go:332: 06:31:19 kill postgres: millrace-postgres-1 for 21s
+    chaos_test.go:332: 06:31:28 cut skipped: millrace-api-1 from millrace-postgres-1 for 17s
+    chaos_test.go:332: 06:31:31 cut: millrace-run-python-3 from millrace-s3-1 for 13s
+    chaos_test.go:332: 06:31:40 cut: millrace-run-python-1 from millrace-s3-1 for 8s
+    chaos_test.go:332: 06:31:42 cut: millrace-run-python-3 from millrace-s3-1 for 14s
+    chaos_test.go:332: 06:31:50 cut: millrace-api-1 from millrace-postgres-1 for 16s
+    chaos_test.go:332: 06:31:57 cut: millrace-run-python-1 from millrace-postgres-1 for 14s
+    chaos_test.go:332: 06:32:03 cut: millrace-api2-1 from millrace-nats-1 for 8s
+    chaos_test.go:332: 06:32:08 kill nats: millrace-nats-1 for 6s
+    chaos_test.go:332: 06:32:19 kill postgres: millrace-postgres-1 for 24s
+    chaos_test.go:332: 06:32:28 kill postgres: millrace-postgres-1 for 8s
+    chaos_test.go:332: 06:32:37 cut: millrace-run-python-3 from millrace-s3-1 for 4s
+    chaos_test.go:332: 06:32:44 kill worker: millrace-run-python-1 for 27s
+    chaos_test.go:332: 06:32:55 cut: millrace-run-python-3 from millrace-postgres-1 for 25s
+    chaos_test.go:332: 06:33:05 kill nats: millrace-nats-1 for 9s
+    chaos_test.go:332: 06:33:14 kill api: millrace-api2-1 for 25s
+    chaos_test.go:332: 06:33:17 kill worker: millrace-run-python-1 for 25s
+    chaos_test.go:332: 06:33:23 pause worker: millrace-run-python-3 for 9s
+    chaos_test.go:332: 06:33:32 pause worker: millrace-run-python-2 for 22s
+    chaos_test.go:332: 06:33:34 cut: millrace-run-python-3 from millrace-nats-1 for 15s
+    chaos_test.go:332: 06:33:39 kill postgres: millrace-postgres-1 for 15s
+    chaos_test.go:332: 06:33:41 kill api: millrace-api2-1 for 25s
+    chaos_test.go:332: 06:33:50 cut: millrace-run-python-3 from millrace-nats-1 for 21s
+    chaos_test.go:332: 06:33:53 cut: millrace-run-python-2 from millrace-nats-1 for 11s
+    chaos_test.go:332: 06:34:04 cut: millrace-api-1 from millrace-postgres-1 for 7s
+    chaos_test.go:332: 06:34:07 kill postgres: millrace-postgres-1 for 24s
+    chaos_test.go:332: 06:34:10 pause worker: millrace-run-python-2 for 17s
+    chaos_test.go:332: 06:34:15 cut: millrace-api-1 from millrace-nats-1 for 9s
+    chaos_test.go:332: 06:34:17 kill postgres: millrace-postgres-1 for 23s
+    chaos_test.go:332: 06:34:25 cut: millrace-run-python-3 from millrace-s3-1 for 16s
+    chaos_test.go:332: 06:34:33 kill worker: millrace-run-python-1 for 8s
+    chaos_test.go:332: 06:34:43 kill worker: millrace-run-python-2 for 19s
+    chaos_test.go:332: 06:34:52 kill postgres: millrace-postgres-1 for 6s
+    chaos_test.go:332: 06:34:55 kill nats: millrace-nats-1 for 5s
+    chaos_test.go:332: 06:34:58 kill worker: millrace-run-python-1 for 5s
+    chaos_test.go:365: faults: map[cut:94 cut skipped:19 kill api:26 kill nats:22 kill postgres:35 kill worker:47 pause worker:26]
+    chaos_test.go:366: accepted: 3417 jobs and 207 runs
+    chaos_test.go:367: jobs by end and attempts:
+        succeeded|1|4429
+        succeeded|2|232
+        succeeded|3|29
+        succeeded|4|7
+        dead|5|4
+    chaos_test.go:419: workspace log-one: 382 jobs succeeded, 382 lines, version 382
+    chaos_test.go:419: workspace log-two: 380 jobs succeeded, 380 lines, version 380
+    chaos_test.go:419: workspace log-held: 382 jobs succeeded, 382 lines, version 382
+    chaos_test.go:420: 145 of 145 runs with parts succeeded
+    chaos_test.go:421: 3413 of 3417 accepted jobs succeeded
+--- PASS: TestPromisesHoldUnderFaults (1853.56s)
+PASS
+ok  	github.com/tranlynhathao/millrace/test/chaos	1853.562s
