@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: The released images to build on
+        description: The released images to build on; on a push it is the release before the one being made
         default: "0.6.0"
   push:
     paths: [deploy/gpu/**, .github/workflows/gpu-recipe.yml]
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: >-
-          docker build --build-arg TOOL=${{ matrix.tool }} --build-arg VERSION=${{ inputs.version || '0.6.0' }}
+          docker build --build-arg TOOL=${{ matrix.tool }} --build-arg VERSION=${{ inputs.version || '0.5.0' }}
           -t ${{ matrix.tool }}:gpu deploy/gpu
       - run: |
           docker run --rm --entrypoint sh ${{ matrix.tool }}:gpu -ec '
