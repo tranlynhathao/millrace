@@ -20,6 +20,8 @@ WORKDIR /tool
 # D-FINE-X trained on Objects365 and COCO, converted to ONNX.
 ADD --chmod=644 --checksum=sha256:486ee1cba40b25f3ea8d6783f664eca88b7c12d01078984834d36834d9b2c802 \
     https://huggingface.co/onnx-community/dfine_x_obj2coco-ONNX/resolve/4d3a85a6c29f55a5346fabaf9728f5f3751f947a/onnx/model.onnx ./
+# Made first: a folder that COPY makes would take the file's mode and could not be entered.
+RUN mkdir index
 COPY --from=wheel --chmod=644 /src/index/videos.csv.gz ./index/
 COPY --from=wheel --chmod=644 /src/measurements/survey.jsonl ./
 COPY --from=worker /worker /usr/local/bin/
