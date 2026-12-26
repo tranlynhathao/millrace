@@ -111,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/runs/{id}", s.authed(access.Read, s.getRun))
 	mux.Handle("POST /v1/runs", s.authed(access.Submit, s.createRun))
 	mux.Handle("POST /v1/runs/{id}/retry", s.authed(access.Submit, s.retryRun))
+	mux.Handle("POST /v1/runs/{id}/cancel", s.authed(access.Submit, s.cancelRun))
 	mux.Handle("GET /v1/approvals", s.authed(access.Read, s.listApprovals))
 	mux.Handle("POST /v1/runs/{id}/steps/{step}/approve", s.authed(access.Approve, s.decide(true)))
 	mux.Handle("POST /v1/runs/{id}/steps/{step}/reject", s.authed(access.Approve, s.decide(false)))
@@ -514,6 +515,8 @@ func (s *Server) waitingFor(ctx context.Context, project string, job jobs.Job) s
 		needs = " with " + tools[0].GPU.String()
 	}
 	switch {
+	case wait.Parts:
+		return "another part of its step to end: it runs no more than it allows at once"
 	case wait.Workspace:
 		return "the earlier jobs of its workspace, which run one at a time"
 	case wait.Pause > 0:

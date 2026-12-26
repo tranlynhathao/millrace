@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/tranlynhathao/millrace/internal/jobs"
 	"github.com/tranlynhathao/millrace/internal/store"
 )
 
@@ -152,4 +153,72 @@ func TestAPipelineRunsStepByStepAndResumes(t *testing.T) {
 	if still.State != "failed" || still.job("left") != first.job("left") {
 		t.Errorf("a refused retry changed the run: %s: %s", still.State, still.states())
 	}
+}
+
+// A step with each is shown as one step with its parts, and a run can be
+// stopped.
+func TestPartsAreShownAndARunStops(t *testing.T) {
+	s := start(t)
+	for _, m := range []string{
+		"name: list\nrevision: 1\ndescription: d\ninputs: {description: f, min: 0, max: 1, types: []}\nrun: {command: [true]}\n",
+		"name: piece\nrevision: 1\ndescription: d\ninputs: {description: f, min: 0, max: 1, types: []}\nparams: {num: {type: integer}}\n" +
+			"outputs: [{name: out.txt, type: text/plain, description: o}]\nrun: {command: [true]}\n",
+	} {
+		s.register(m)
+	}
+	k := s.project("alpha", `{}`)
+	s.want(http.StatusCreated, nil, k.Secret, "POST", "/v1/pipelines", `{"name":"each","revision":1,"description":"d",
+		"inputs":{"description":"f","min":0,"max":0,"types":[]},
+		"steps":[{"id":"list","tool":"list"},
+		 {"id":"piece","tool":"piece","each":"list.ns","parallel":1,"params":{"num":"$each"}},
+		 {"id":"ask","approve":{"message":"Go?"},"after":["piece"]}],
+		"outputs":["piece/out.txt"]}`)
+	var run struct {
+		ID          uuid.UUID
+		State       string
+		CancelledAt *time.Time `json:"cancelled_at"`
+		Steps       []struct {
+			ID, State, Each string
+			Job             *uuid.UUID
+			Parts           []struct {
+				Part  int
+				State string
+				Job   *uuid.UUID
+			}
+		}
+		Outputs []struct{ Name string }
+	}
+	s.want(http.StatusAccepted, &run, k.Secret, "POST", "/v1/runs", `{"pipeline":"each"}`)
+	path := "/v1/runs/" + run.ID.String()
+	list, claimed, _, err := s.store.Next(t.Context(), "list", "w", 1, time.Minute)
+	if err != nil || !claimed {
+		t.Fatal(claimed, err)
+	}
+	if ok, err := s.store.Succeed(t.Context(), list.ID, list.Epoch, store.Done{Result: []byte(`{"ns":[1,2]}`)}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	piece, claimed, _, err := s.store.Next(t.Context(), "piece", "w", 1, time.Minute)
+	if err != nil || !claimed {
+		t.Fatal(claimed, err)
+	}
+	if ok, err := s.store.Succeed(t.Context(), piece.ID, piece.Epoch, store.Done{
+		Outputs: []jobs.Output{{Name: "out.txt", Key: "results/x", Type: "text/plain", Bytes: 1}}}); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	s.want(http.StatusOK, &run, k.Secret, "GET", path, "")
+	step := run.Steps[1]
+	if step.State != "queued" || step.Each != "list.ns" || len(step.Parts) != 2 || step.Job != nil {
+		t.Fatalf("the fanned step is %+v", step)
+	}
+	if len(run.Outputs) != 1 || run.Outputs[0].Name != piece.Step+"/out.txt" {
+		t.Fatalf("outputs so far: %+v", run.Outputs)
+	}
+
+	other := s.project("beta", `{}`)
+	s.want(http.StatusNotFound, nil, other.Secret, "POST", path+"/cancel", "")
+	s.want(http.StatusOK, &run, k.Secret, "POST", path+"/cancel", "")
+	if run.State != "failed" || run.CancelledAt == nil || run.Steps[1].State != "failed" {
+		t.Fatalf("a cancelled run is %+v", run)
+	}
+	s.want(http.StatusConflict, nil, k.Secret, "POST", path+"/cancel", "")
 }

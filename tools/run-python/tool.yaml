@@ -3,7 +3,7 @@ revision: 2
 description: >-
   Runs Python you send, with no network and nothing to read but the files you give. The paths of those files are
   in sys.argv[1:]. The code runs in a folder of its own, and every file it writes there comes back in result.zip,
-  with what it printed in output.txt.
+  with what it printed in output.txt. A JSON object written to result.json is also the job's result.
   Without a workspace the folder is empty and gone afterwards. With `workspace: NAME` it holds what earlier
   successful calls with that name left in it, and calls of one name run one after another; result.zip then holds
   only what this call made or changed. A call whose code fails leaves the workspace as it was.

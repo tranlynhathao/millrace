@@ -90,17 +90,20 @@ A bucket of your own has to allow `PUT` and `GET` from the console's address (CO
 </picture>
 
 **Pipelines** name steps that are tools, where a file one step makes is another's input, and steps that wait for a
-person ([`examples/index.yaml`](examples/index.yaml), [`examples/skyline.yaml`](examples/skyline.yaml)):
+person ([`examples/index.yaml`](examples/index.yaml), [`examples/skyline.yaml`](examples/skyline.yaml)). A step with
+`each` runs once for each element of a list an earlier step returned, `parallel` at a time; a part that fails runs again
+alone, and the next step gets every part's files:
 
 ```sh
 millctl pipeline apply examples/index.yaml && millctl pipeline run index test/data/mill.pdf
 millctl approvals                             # what waits, and until when
 millctl approve <run> check "it reads well"   # or: reject
-millctl pipeline retry <run>                  # after a failure: only the steps that failed, and what waits for them
+millctl pipeline retry <run>                  # after a failure: only what failed, and what waits for it
+millctl pipeline cancel <run>                 # stops every part that runs or waits
 ```
 
-Deciding takes a key with the scope `approve`, which no other scope includes. The first answer counts, also between two
-API replicas; no answer by the deadline fails the step. A step seen before takes the earlier result.
+Deciding takes a key with the scope `approve`, which no other scope includes. The first answer counts; no answer by the
+deadline fails the step.
 
 **Schedules** start a tool or pipeline with the same files by the clock:
 `millctl schedule create nightly -cron "0 6 * * 1-5" -tz Europe/London -tool pdf-text report.pdf`. Moments missed in an
@@ -146,22 +149,23 @@ helm upgrade millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --ver
 An upgrade replaces the pods while they serve, and `helm rollback` puts the release before back. The rule that allows
 it: **a migration only adds** ([a test](internal/store/migrations_test.go) refuses the rest), and a release reads tool
 manifests a newer one registered. CI upgrades from v0.4.0 under load, rolls back and upgrades again
-([`test/upgrade`](test/upgrade)). From v0.4.0, check the kernel of your nodes first: the new workers need 6.12. After going back from 0.6 to 0.5, calls on a workspace wait for
-the upgrade and hold back that project's other `run-python` jobs.
+([`test/upgrade`](test/upgrade)). From v0.4.0, check the kernel of your nodes first: the new workers need 6.12. After going back from 0.6 to 0.5, pipelines
+that use `each` cannot be read, and calls on a workspace wait for the upgrade, holding back that project's other
+`run-python` jobs.
 
 ## How the promises are checked
 
-- **A model.** TLA+ models of [the leases, fencing and turns](test/model/Jobs.tla) and of
-  [the approval step](test/model/Approval.tla), checked by TLC in CI at small sizes (up to 4 jobs, 2 workers, 2 projects;
-  3 API copies). Taking out the fencing number, the turns or the check before a decision makes TLC show the failure. It
-  also found a real one: a worker late with its heartbeat could put a project over its limit of running jobs.
+- **A model.** TLA+ models of [leases, fencing and turns](test/model/Jobs.tla), [approvals](test/model/Approval.tla) and
+  [a step run in parts](test/model/Parts.tla), checked by TLC in CI at small sizes. Taking out a safeguard makes TLC show
+  the failure. It also found a real one: a worker late with its heartbeat could put a project over its limit of running
+  jobs.
 - **Random faults.** [`test/chaos`](test/chaos) kills the API, workers, NATS and Postgres and cuts the network between
   them under load, then asks the database and the webhook receiver: did every accepted job end exactly once, was any
-  result changed afterwards, was every webhook heard, every approval counted once, and does each workspace hold the line
-  of every successful call once, in order? A
-  [30-minute run](test/chaos/results/2026-12-26-30min-workspaces.log) took 3,553 jobs, 1,202 of them on workspaces, and
-  218 pipeline runs through 145 kills and pauses and 102 network cuts, and the answer was yes to each. Two jobs died
-  after five lost attempts and were reported failed.
+  result changed afterwards, was every webhook heard, every approval counted once, every run in parts gathered once, and
+  every successful call on a workspace written once, in order? A
+  [30-minute run](test/chaos/results/2026-12-26-30min-parts.log) took 3,080 jobs and 186 pipeline runs through 185 kills
+  and pauses and 62 network cuts, and the answer was yes to each. Three jobs died after five lost attempts and were
+  reported failed.
 
 ## Measured
 
@@ -173,22 +177,14 @@ On a GitHub Actions machine with 4 CPU cores running the service and the load to
 - **Turns:** one job behind another team's 200 was done after 0.9 to 1.2 s, against 51.9 to 52.5 s in order of arrival.
 - **Batches:** `embed` did 57 jobs a second one at a time and 90 with up to 8 a call; a lone job takes 40 ms, not 20.
 
-**On a real GPU.** A Colab T4 with 2 CPU cores ran the released 0.4.0 API and worker, one worker a tool
-([script](test/load/gpu/run.py), [result](test/load/results/2026-12-26/gpu/gpu.json)), one run of each:
-
-| Jobs a second | CPU | T4 |
-|---|---|---|
-| `embed`, 1 / 8 / 32 jobs a call | 46 / 72 / 82 | 61 / 97 / 111 |
-| `scene`, 1 / 4 / 8 photos a job | 0.66 / 0.16 / 0.06 | 2.8 / 2.2 / 0.90 |
-
-A job of `embed` is mostly the service, so a GPU gains it a third; `scene` gains 4 to 14 times, holding 9.3 GB of the
-GPU's memory for 8 photos. The released images are for the CPU: a GPU needs an image with `onnxruntime-gpu` and CUDA.
+**On a real GPU** (a Colab T4, the 0.4.0 release, [result](test/load/results/2026-12-26/gpu/gpu.json), one run of each),
+`embed` did 61 to 111 jobs a second against 46 to 82 on 2 CPU cores, and `scene` 0.9 to 2.8 against 0.06 to 0.66.
+The released images are for the CPU: a GPU needs an image with `onnxruntime-gpu` and CUDA.
 
 ## Next to other tools
 
 [Temporal](https://github.com/temporalio/temporal), [Hatchet](https://github.com/hatchet-dev/hatchet),
-[Trigger.dev](https://github.com/triggerdotdev/trigger.dev) and [Windmill](https://github.com/windmill-labs/windmill) are
-do much more. Pick one of them unless what you have is a program or a model to offer as it is.
+[Trigger.dev](https://github.com/triggerdotdev/trigger.dev) and [Windmill](https://github.com/windmill-labs/windmill) do much more. Pick one of them unless what you have is a program or a model to offer as it is.
 
 ## License
 
