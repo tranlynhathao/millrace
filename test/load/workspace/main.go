@@ -2,6 +2,8 @@
 // one tar.gz of the folder in the object store, which is what the worker does,
 // and carryon (https://github.com/tranlynhathao/carryon), which sends only the
 // chunks that changed to a service of its own. Both use the same object store.
+// The worker keeps the tar.gz: a workspace is at most 64 MiB, up to 16 MiB it
+// was the faster of the two, and it needs no second service, database or key.
 //
 //	go run ./test/load/workspace -carryon path/to/carryon -out results.json
 package main

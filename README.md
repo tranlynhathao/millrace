@@ -72,6 +72,13 @@ The tool list follows the key's scopes and project. A lost connection loses noth
 repeated call the same job. `millctl mcp -root <folder>` offers the same over standard
 input and output, for files on the agent's machine.
 
+**Workspaces.** With `workspace: NAME`, `run-python` finds the files its last call of that name left, on any worker.
+Calls of one name run one after another; a call that fails changes nothing. 64 MiB each, 1 GiB a project, dropped after
+7 days unused (`millctl workspace`). It is one `tar.gz` in the object store:
+[measured](test/load/results/2026-12-26/workspace/results.json) against [carryon](https://github.com/tranlynhathao/carryon),
+it was faster up to 16 MiB (10 against 157 ms at 1 MiB) and slower at 60 MiB (349 against 178 ms, sending 32 MB against
+4 kB), and needs no second service.
+
 ## Using it
 
 **Console** (`/console/`): run a tool or pipeline from a form, follow its log, take the result, approve a waiting step.
@@ -159,7 +166,7 @@ On a GitHub Actions machine with 4 CPU cores running the service and the load to
 [`test/load/results`](test/load/results); `gh workflow run measure.yml -f baseline=<commit>` repeats them.
 
 - **The service's own cost**, with a tool that does nothing: a median of 4.7 / 4.2 / 4.6 ms added at 20 / 100 / 200 jobs a
-  second (5.9 / 5.4 / 6.6 before two log writes were folded away). The 99th percentile swung too much to compare.
+  second.
 - **Turns:** one job behind another team's 200 was done after 0.9 to 1.2 s, against 51.9 to 52.5 s in order of arrival.
 - **Batches:** `embed` did 57 jobs a second one at a time and 90 with up to 8 a call; a lone job takes 40 ms, not 20.
 
