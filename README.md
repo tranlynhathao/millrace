@@ -5,7 +5,7 @@ more than a web server around it: describe it in a small file and it gets a queu
 pipelines that wait for a person, schedules, a web form and a place in any AI agent's tools.
 
 **[See it](https://tranlynhathao.github.io/millrace/)**: recorded runs where an agent's code is kept from the network,
-a run stops for a person's yes, a worker is killed, the queue stops, and a room is rebuilt in 3D.
+a run stops for a person's yes, a generated driving video is checked, a worker is killed, the queue stops.
 
 <a href="https://tranlynhathao.github.io/millrace/#queue"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/outage.dark.svg">
@@ -93,7 +93,8 @@ A bucket of your own needs CORS for `PUT` and `GET`.
 **Pipelines** name steps that are tools, where a file one step makes is another's input, and steps that wait for a
 person ([`examples/index.yaml`](examples/index.yaml), [`examples/skyline.yaml`](examples/skyline.yaml)). A step with
 `each` runs once for each element of a list an earlier step returned, `parallel` at a time; a part that fails runs again
-alone, and the next step gets every part's files:
+alone, and the next step gets every part's files. [`examples/cosmos`](examples/cosmos/pipeline.yaml) checks a video of
+NVIDIA's Cosmos against its labels that way:
 
 ```sh
 millctl pipeline apply examples/index.yaml && millctl pipeline run index test/data/mill.pdf
