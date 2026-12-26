@@ -18,6 +18,14 @@ import (
 // drops it when the test ends. Without the variable the test is skipped.
 func Open(t *testing.T) *store.Store {
 	t.Helper()
+	s, _ := OpenAt(t)
+	return s
+}
+
+// OpenAt is Open for a test that also has to reach the database itself: the
+// second value is its address.
+func OpenAt(t *testing.T) (*store.Store, string) {
+	t.Helper()
 	admin := os.Getenv("TEST_DATABASE_URL")
 	if admin == "" {
 		t.Skip("TEST_DATABASE_URL is not set")
@@ -47,5 +55,5 @@ func Open(t *testing.T) *store.Store {
 		t.Fatal(err)
 	}
 	t.Cleanup(s.Close) // before the database is dropped: cleanups run last first
-	return s
+	return s, at.String()
 }

@@ -9,11 +9,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/tranlynhathao/millrace/internal/access"
 	"github.com/tranlynhathao/millrace/internal/jobs"
 	"github.com/tranlynhathao/millrace/internal/pipeline"
 	"github.com/tranlynhathao/millrace/internal/store"
+	"github.com/tranlynhathao/millrace/internal/store/storetest"
 	"github.com/tranlynhathao/millrace/internal/tool"
 )
 
@@ -115,7 +117,7 @@ func TestAPartThatFailsAloneRunsAgain(t *testing.T) {
 	if len(parts) != 2 {
 		t.Fatalf("%d parts run at once, parallel is 2", len(parts))
 	}
-	// Which two is not said: the parts are of one moment.
+	// Which of them waits is looked up, not assumed.
 	_, steps := f.stepsOf(who, run)
 	var third jobs.Job
 	for _, step := range []string{"piece#0", "piece#1", "piece#2"} {
@@ -296,5 +298,59 @@ func TestAnOlderWorkerIsNotGivenAPart(t *testing.T) {
 	}
 	if _, ok := f.claimOf("split"); !ok {
 		t.Fatal("this release could not claim it")
+	}
+}
+
+// Two parts end at once, and the one whose transaction began first is the last
+// to reach the run. The job that gathers them is still recorded as made after
+// both had ended: a transaction's own time is when it began.
+func TestTheGatheringJobIsRecordedAfterEveryPart(t *testing.T) {
+	st, address := storetest.OpenAt(t)
+	f := fixture{t, st}
+	who := f.project("alpha", access.Limits{})
+	run := f.fans(who)
+	parts := f.split(`["a", "b"]`)
+
+	conn, err := pgx.Connect(t.Context(), address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(t.Context()) //nolint:errcheck // the database is dropped anyway
+	held, err := conn.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := held.Exec(t.Context(), "SELECT 1 FROM jobs WHERE id = $1 FOR UPDATE", parts[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	var first sync.WaitGroup
+	first.Go(func() {
+		done := store.Done{Outputs: []jobs.Output{{Name: "out.txt", Key: "first", Type: "text/plain", Bytes: 1}}}
+		if ok, err := f.st.Succeed(t.Context(), parts[0].ID, parts[0].Epoch, done); err != nil || !ok {
+			t.Error(ok, err)
+		}
+	})
+	// Its transaction has begun when it waits for the row.
+	for blocked := false; !blocked; time.Sleep(10 * time.Millisecond) {
+		if err := held.QueryRow(t.Context(), `SELECT EXISTS (SELECT FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock')`).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.succeed1(parts[1], `{}`)
+	if err := held.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	first.Wait()
+
+	_, steps := f.stepsOf(who, run)
+	merge, ok := steps["merge"]
+	if !ok {
+		t.Fatalf("nothing gathers the parts: %v", steps)
+	}
+	for _, step := range []string{"piece#0", "piece#1"} {
+		if at := steps[step].FinishedAt; at == nil || at.After(merge.CreatedAt) {
+			t.Errorf("%s ended at %v, and the job gathering it was made at %v", step, at, merge.CreatedAt)
+		}
 	}
 }

@@ -5,8 +5,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: The released images to build on
-        default: "0.5.0"
+        description: The released images to build on; on a push it is the release before the one being made
+        default: "0.6.0"
   push:
     paths: [deploy/gpu/**, .github/workflows/gpu-recipe.yml]
 permissions:

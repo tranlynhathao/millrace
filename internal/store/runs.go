@@ -580,11 +580,14 @@ func (r *running) create(ctx context.Context, tx pgx.Tx, s pipeline.Step, step s
 	}
 	job := uuid.New()
 	spec := jobs.Spec{Tool: s.Tool, Params: values, Inputs: files}
+	// now() is when this transaction began, which may be before the steps this
+	// job waited for ended: they ended in other transactions, while this one
+	// waited for the run. The clock is read here, after that.
 	if _, err := tx.Exec(ctx, `INSERT INTO jobs (id, owner, project_id, request_hash, tool, params, inputs,
 			max_attempts, run_id, step, timeout_ms, use_cache, state, error_kind, error, finished_at, headers,
-			fan, parallel, fanned_run)
+			fan, parallel, fanned_run, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::job_state, nullif($14, ''), nullif($15, ''),
-			CASE WHEN $13 = 'failed' THEN now() END, $16, $17, $18, $19)`,
+			CASE WHEN $13 = 'failed' THEN clock_timestamp() END, $16, $17, $18, $19, clock_timestamp())`,
 		job, r.owner, r.project, spec.Hash(), s.Tool, values, files, attempts, r.id, step, s.Limit().Milliseconds(),
 		s.Cached(), string(state), kind, message, r.headers, fan, parallel, r.p.Fans()); err != nil {
 		return err
