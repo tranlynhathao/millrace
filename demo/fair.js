@@ -7,6 +7,7 @@ const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const SPEED = 4; // times faster than it happened
 const COLUMNS = 20;
+const GAP = 5; // between the grid and team B's job, which stands under it
 
 let panels = [];
 let now = 0;
@@ -18,13 +19,16 @@ function build(box, run) {
   const cell = 14;
   const ns = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", `-3 -3 ${COLUMNS * cell + 6} ${rows * cell + 6}`);
+  // B's square is the last one, larger than the others and lower by the gap: the
+  // box reaches past its outline.
+  svg.setAttribute("viewBox", `-3 -3 ${COLUMNS * cell + 6} ${rows * cell + GAP + 12}`);
   svg.setAttribute("aria-hidden", "true");
   const squares = run.jobs.map((job, i) => {
     const r = document.createElementNS(ns, "rect");
     const b = job.p === "b";
-    r.setAttribute("x", (i % COLUMNS) * cell + (b ? -1 : 1));
-    r.setAttribute("y", Math.floor(i / COLUMNS) * cell + (b ? -1 : 1));
+    // B's outline is thicker: moved in by the difference, its edge is the grid's.
+    r.setAttribute("x", (i % COLUMNS) * cell + (b ? 1.75 : 1));
+    r.setAttribute("y", Math.floor(i / COLUMNS) * cell + (b ? 1 + GAP : 1));
     r.setAttribute("width", b ? cell + 1 : cell - 3);
     r.setAttribute("height", b ? cell + 1 : cell - 3);
     r.setAttribute("rx", 2);
