@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -247,11 +248,11 @@ func unpack(root *os.Root, folder, path, skip string, overwrite bool) (written, 
 // refused says why the file of this name is not to be written, or nothing.
 func refused(root *os.Root, folder, name string, overwrite bool) (string, error) {
 	parts := strings.Split(filepath.Clean(name), string(filepath.Separator))
+	if slices.ContainsFunc(parts, func(p string) bool { return strings.HasPrefix(p, ".") }) {
+		return "hidden files and folders are not unpacked", nil
+	}
 	at := folder
 	for i, part := range parts {
-		if strings.HasPrefix(part, ".") {
-			return "hidden files and folders are not unpacked", nil
-		}
 		at = filepath.Join(at, part)
 		info, err := root.Lstat(at)
 		switch {
