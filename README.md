@@ -69,15 +69,19 @@ The API speaks the [Model Context Protocol](https://modelcontextprotocol.io) ove
 ```
 
 The tool list follows the key's scopes and project. A lost connection loses nothing: an `idempotency_key` makes a
-repeated call the same job. `millctl mcp -root <folder>` offers the same over standard
-input and output, for files on the agent's machine.
+repeated call the same job. `millctl mcp -root <folder>` offers the same over standard input and output, for files on the
+agent's machine: what a tool returns is written and unpacked there, replacing a file only when the call says so.
 
 **Workspaces.** With `workspace: NAME`, `run-python` finds the files its last call of that name left, on any worker.
 Calls of one name run one after another; a call that fails changes nothing. 64 MiB each, 1 GiB a project, dropped after
-7 days unused (`millctl workspace`). It is one `tar.gz` in the object store:
-[measured](test/load/results/2026-12-26/workspace/results.json) against [carryon](https://github.com/tranlynhathao/carryon),
-it was faster up to 16 MiB (10 against 157 ms at 1 MiB) and slower at 60 MiB (349 against 178 ms, sending 32 MB against
-4 kB), and needs no second service.
+7 days unused. It is one `tar.gz` in the object store, chosen over [carryon](https://github.com/tranlynhathao/carryon)
+for needing no second service: faster up to 16 MiB, slower at 60
+([measured](test/load/results/2026-12-26/workspace/results.json)).
+
+**Tried with an agent.** Claude Haiku 5.5 did [20 small jobs on files](test/agents/tasks.py): all 20 with a shell, 12
+with only `millctl mcp`, and all 20 once that was mended (46 calls, from 83). It never saw what its code printed, got its
+files back zipped, and a NUL in a result left the job to die. One run of each
+([`test/agents`](test/agents/run.py), [results](test/agents/results/2026-12-26)).
 
 ## Using it
 
@@ -179,7 +183,9 @@ On a GitHub Actions machine with 4 CPU cores running the service and the load to
 
 **On a real GPU** (a Colab T4, the 0.4.0 release, [result](test/load/results/2026-12-26/gpu/gpu.json), one run of each),
 `embed` did 61 to 111 jobs a second against 46 to 82 on 2 CPU cores, and `scene` 0.9 to 2.8 against 0.06 to 0.66.
-The released images are for the CPU: a GPU needs an image with `onnxruntime-gpu` and CUDA.
+The released images are for the CPU. [`deploy/gpu`](deploy/gpu/Dockerfile) builds GPU ones from them; none is published,
+since that would accept NVIDIA's terms for passing on CUDA. Its versions ran
+[both models on a T4](test/load/results/2026-12-26/gpu/recipe.json).
 
 ## Next to other tools
 

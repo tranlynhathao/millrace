@@ -24,7 +24,7 @@ func (s *Store) AppendLog(ctx context.Context, id uuid.UUID, epoch int64, lines 
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO job_logs (job_id, attempt, line)
-			SELECT $1, $2, line FROM unnest($3::text[]) WITH ORDINALITY AS l (line, n) ORDER BY n`, id, attempt, lines)
+			SELECT $1, $2, line FROM unnest($3::text[]) WITH ORDINALITY AS l (line, n) ORDER BY n`, id, attempt, storableLines(lines))
 		return err
 	})
 }

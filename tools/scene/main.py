@@ -7,10 +7,14 @@ Every pixel then has a place in one shared space.
 from __future__ import annotations
 
 import json
+import os
 import struct
 import sys
 import warnings
 from pathlib import Path
+
+# ONNX Runtime's Linux builds report to Microsoft unless told not to, before it is imported.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 import millrace
 import numpy as np
