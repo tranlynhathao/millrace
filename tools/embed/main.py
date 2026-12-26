@@ -1,7 +1,11 @@
 """Sentence embeddings with all-MiniLM-L6-v2, several texts at once."""
 
 import json
+import os
 import sys
+
+# ONNX Runtime's Linux builds report to Microsoft unless told not to, before it is imported.
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
 import numpy as np
 import onnxruntime
