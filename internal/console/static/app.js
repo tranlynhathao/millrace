@@ -459,13 +459,12 @@ function runView(token, id) {
         e.target.disabled = false;
       }
     } }, "Retry the failed steps");
-    // Two clicks, as what is stopped does not come back.
-    let sure = false;
+    // Two presses, as what is stopped does not come back.
     const cancel = run.state === "running" && can("submit") && h("button", { type: "button", class: "reject",
       onclick: async (e) => {
-        if (!sure) {
-          sure = true;
-          e.target.textContent = "Stop it: what runs now is lost";
+        if (e.target.dataset.sure !== "yes") {
+          e.target.dataset.sure = "yes";
+          e.target.textContent = "Press again to cancel";
           return;
         }
         e.target.disabled = true;
