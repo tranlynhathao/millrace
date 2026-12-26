@@ -1,0 +1,52 @@
+# Checks the videos that NVIDIA's Cosmos generated for one stretch of road
+# against its labelled 3D scene, with worldgauge: finds the road users part by
+# part, compares them with the labels, waits for a person, and reports.
+#
+# `detect` splits by video, so a stretch is its seven videos, one for each kind
+# of weather. The tools are in this folder; see compose.yaml to run them.
+name: worldcheck
+revision: 1
+description: Checks generated driving videos against their labels, with a person's approval before the report.
+inputs: { description: None., min: 0, max: 0, types: [] }
+params:
+  seed: { type: integer, default: 7, description: Which stretch of road. }
+  parts: { type: integer, default: 4, description: Into how many parts the videos are split. }
+steps:
+  - { id: sample, tool: cosmos-sample, params: { seed: $params.seed, parts: $params.parts } }
+  - id: detect
+    tool: cosmos-detect
+    each: sample.parts
+    parallel: 2
+    params: { part: $each }
+    inputs: [sample/sample.csv.gz]
+  - { id: judge, tool: cosmos-judge, inputs: [sample/sample.csv.gz, detect/found.jsonl] }
+  - id: check
+    after: [judge]
+    approve: { message: "Look at what was judged missing (missed.jpg). Go on to the report?" }
+  - id: report
+    tool: run-python
+    after: [check]
+    inputs: [judge/findings.jsonl]
+    params:
+      code: |
+        import json, sys
+        from collections import defaultdict
+        rows = [json.loads(line) for line in open(sys.argv[1])]
+        count = defaultdict(lambda: [0, 0])
+        for r in rows:
+            if "object" in r:
+                kind = "People" if r["kind"] in ("Person", "Rider") else "Vehicles"
+                for _, found in r["looks"]:
+                    count[kind, r["weather"]][0] += 1
+                    count[kind, r["weather"]][1] += bool(found)
+        lines = ["# Drawn of what the labels have", "", "| Weather | People | Vehicles |", "|---|---|---|"]
+        for weather in sorted({w for _, w in count}):
+            cell = lambda kind: "{1} of {0}".format(*count[kind, weather]) if count[kind, weather][0] else "none"
+            lines.append(f"| {weather} | {cell('People')} | {cell('Vehicles')} |")
+        lines += ["", "Share of the looks at an object, in one frame, in which the detector found it. The detector",
+                  "itself misses some, which worldgauge's own numbers correct for and these do not.", "",
+                  "Videos and labels: NVIDIA PhysicalAI-Autonomous-Vehicle-Cosmos-Drive-Dreams, CC BY 4.0.",
+                  "Built on NVIDIA Cosmos."]
+        open("report.md", "w").write("\n".join(lines) + "\n")
+        print("\n".join(lines))
+outputs: [judge/findings.jsonl, judge/missed.jpg, report/result.zip]

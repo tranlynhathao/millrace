@@ -1,0 +1,16 @@
+name: cosmos-sample
+revision: 1
+description: >-
+  Draws one stretch of road from NVIDIA's Cosmos-Drive-Dreams and lists its videos, one for each of seven kinds of
+  weather, split into parts for cosmos-detect.
+inputs: { description: Not used., min: 0, max: 1, types: [] }
+params:
+  seed: { type: integer, minimum: 0, default: 7, description: Which stretch of road is drawn. }
+  parts: { type: integer, minimum: 1, maximum: 7, default: 4, description: Into how many parts the videos go. }
+outputs:
+  - { name: sample.csv.gz, type: application/gzip, description: The videos of the stretch and where they lie. }
+run:
+  command: [python, main.py, sample, "{out}", "{seed}", "{parts}"]
+  timeout: 5m
+# It reads NVIDIA's dataset on Hugging Face, so it needs the network.
+sandbox: { network: true, memory: 1Gi, processes: 64 }
