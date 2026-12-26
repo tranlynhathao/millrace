@@ -24,8 +24,8 @@ worker's job is taken by another, and a fencing number keeps the first from writ
 
 ## Start in five minutes
 
-Needs Docker, Go 1.27 and a Linux 6.12 or newer kernel under Docker. `make up` builds everything from source, about two
-and a half minutes with nothing cached on a 4-core GitHub Actions machine.
+Needs Docker, Go 1.27 and Linux 6.12 or newer under Docker. `make up` builds from source, about two and a half minutes
+the first time on a 4-core machine.
 
 ```sh
 git clone --recurse-submodules https://github.com/tranlynhathao/millrace && cd millrace
@@ -121,9 +121,8 @@ millctl key create team-admin -project vision -scopes submit,read,admin
 ## Add a tool
 
 A tool is a folder with a program and a `tool.yaml`; a worker that starts with the file registers it. `millctl tool new
-word-count` writes one in Python, Go or shell and `millctl tool test word-count` holds it to a worker's contract. The
-image then needs an entry in [`compose.yaml`](deploy/compose/compose.yaml) or in the chart's
-[`tools`](deploy/chart/values.yaml).
+word-count` writes one in Python, Go or shell, and `millctl tool test word-count` holds it to a worker's contract. Its
+image then goes into [`compose.yaml`](deploy/compose/compose.yaml) or the chart's [`tools`](deploy/chart/values.yaml).
 
 - **Batches.** `run.batch: {max: 16, wait: 20ms}` gives a tool that stays running the waiting jobs in one call; each keeps
   its own lease, result and error.
@@ -144,9 +143,8 @@ cosign verify ghcr.io/tranlynhathao/millrace/api:0.6.0 \
 helm upgrade millrace oci://ghcr.io/tranlynhathao/millrace/charts/millrace --version 0.6.0 -f values.yaml
 ```
 
-An upgrade replaces the pods while they serve, and `helm rollback` puts the release before back. The rule that allows
-it: **a migration only adds** ([a test](internal/store/migrations_test.go) refuses the rest), and a release reads tool
-manifests a newer one registered. CI upgrades from v0.5.0 under load, rolls back and upgrades again
+An upgrade replaces the pods while they serve, and `helm rollback` puts the release before back, because **a migration
+only adds** ([a test](internal/store/migrations_test.go) refuses the rest). CI upgrades from v0.5.0 under load, rolls back and upgrades again
 ([`test/upgrade`](test/upgrade)). From 0.4, check your nodes first: the workers need Linux 6.12. After going back to 0.5,
 pipelines that use `each` cannot be read, and calls on a workspace wait, holding back that project's `run-python` jobs.
 
