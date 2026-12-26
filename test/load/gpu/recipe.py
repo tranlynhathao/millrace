@@ -63,7 +63,8 @@ def main():
     sh(f"{sys.executable} -m pip install -q --no-deps --require-hashes -r requirements.txt")
     libs = f"{sysconfig.get_paths()['purelib']}/nvidia"
     path = sh(f"find {libs} -name lib -type d | paste -sd:").strip()
-    env = {**os.environ, "LD_LIBRARY_PATH": path}
+    # The driver's own library stays where the runtime already looks for it.
+    env = {**os.environ, "LD_LIBRARY_PATH": f"{path}:{os.environ.get('LD_LIBRARY_PATH', '')}"}
     result = {
         "source": SOURCE,
         "gpu": sh("nvidia-smi --query-gpu=name,driver_version --format=csv,noheader").strip(),
