@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/tranlynhathao/millrace/internal/store"
 	"github.com/tranlynhathao/millrace/internal/tool"
 	"github.com/tranlynhathao/millrace/internal/version"
+	"github.com/tranlynhathao/millrace/internal/workspace"
 )
 
 // The API serves the Model Context Protocol over streamable HTTP at /mcp. It
@@ -121,6 +123,9 @@ func (s *Server) mcpServer(ctx context.Context, who access.Principal) (*mcp.Serv
 		for _, t := range tools {
 			server.AddTool(mcpTool(t), s.mcpRun(who, t))
 		}
+		if who.Can(access.Read) && slices.ContainsFunc(tools, func(t *tool.Tool) bool { return t.Workspace }) {
+			server.AddTool(workspacesTool, s.mcpWorkspaces(who))
+		}
 		server.AddTool(uploadTool, s.mcpUpload(who))
 	}
 	if who.Can(access.Read) {
@@ -171,6 +176,11 @@ func mcpTool(t *tool.Tool) *mcp.Tool {
 	if t.Inputs.Min > 0 {
 		schema.Required = append(schema.Required, "files")
 	}
+	if t.Workspace {
+		schema.Properties["workspace"] = &jsonschema.Schema{Type: "string", Pattern: workspace.Name.String(),
+			Description: "Name a folder to keep between calls, like `analysis`: this call starts with the files earlier " +
+				"calls left in it and leaves its own. Leave it out for an empty folder that is thrown away."}
+	}
 	text := t.Description
 	for _, o := range t.Outputs {
 		text += fmt.Sprintf("\nMakes %s: %s", o.Name, o.Description)
@@ -196,6 +206,51 @@ var (
 			"tool":  {Type: "string"},
 			"state": {Type: "string", Enum: []any{"queued", "running", "succeeded", "failed", "dead"}}}}}
 )
+
+var workspacesTool = &mcp.Tool{Name: "workspaces",
+	Description: "Lists the project's workspaces, or with a name the files in one and a link to download them all.",
+	Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
+	InputSchema: &jsonschema.Schema{Type: "object", Properties: map[string]*jsonschema.Schema{"name": {Type: "string"}}}}
+
+func (s *Server) mcpWorkspaces(who access.Principal) mcp.ToolHandler {
+	return func(ctx context.Context, r *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args struct {
+			Name string `json:"name"`
+		}
+		if len(r.Params.Arguments) > 0 {
+			if err := json.Unmarshal(r.Params.Arguments, &args); err != nil {
+				return s.refused(&refusal{title: "unreadable arguments", detail: err.Error()})
+			}
+		}
+		if args.Name == "" {
+			found, err := s.Store.Workspaces(ctx, who.Project.ID)
+			if err != nil {
+				return s.refused(err)
+			}
+			views := make([]workspaceView, len(found))
+			for i, w := range found {
+				views[i] = s.viewWorkspace(w)
+			}
+			return answer(map[string]any{"workspaces": views}, false)
+		}
+		found, err := s.Store.GetWorkspace(ctx, who.Project.ID, args.Name)
+		if errors.Is(err, store.ErrNotFound) {
+			return s.refused(&refusal{title: "no such workspace", detail: "call `workspaces` without a name to list them"})
+		}
+		if err != nil {
+			return s.refused(err)
+		}
+		view := s.viewWorkspace(found)
+		if found.Object != "" {
+			u, err := s.Blob.PresignGet(ctx, found.Object, s.ResultTTL)
+			if err != nil {
+				return s.refused(err)
+			}
+			view.Download = u.String()
+		}
+		return answer(view, false)
+	}
+}
 
 // mcpJobState is what an agent reads about a job.
 type mcpJobState struct {
@@ -316,6 +371,7 @@ func (s *Server) mcpRun(who access.Principal, t *tool.Tool) mcp.ToolHandler {
 			Files          []mcpFile `json:"files"`
 			WaitSeconds    *int      `json:"wait_seconds"`
 			IdempotencyKey string    `json:"idempotency_key"`
+			Workspace      string    `json:"workspace"`
 		}
 		if len(r.Params.Arguments) > 0 {
 			if err := errors.Join(json.Unmarshal(r.Params.Arguments, &params), json.Unmarshal(r.Params.Arguments, &own)); err != nil {
@@ -324,6 +380,9 @@ func (s *Server) mcpRun(who access.Principal, t *tool.Tool) mcp.ToolHandler {
 		}
 		for _, name := range []string{"files", "wait_seconds", "idempotency_key"} {
 			delete(params, name)
+		}
+		if t.Workspace {
+			delete(params, "workspace")
 		}
 		if len(own.IdempotencyKey) > 200 {
 			return s.refused(&refusal{title: "idempotency key too long", detail: "at most 200 characters"})
@@ -336,7 +395,11 @@ func (s *Server) mcpRun(who access.Principal, t *tool.Tool) mcp.ToolHandler {
 		if err != nil {
 			return nil, err
 		}
-		job, _, err := s.submit(ctx, who, own.IdempotencyKey, jobs.Spec{Tool: t.Name, Params: b, Inputs: keys})
+		spec := jobs.Spec{Tool: t.Name, Params: b, Inputs: keys}
+		if t.Workspace {
+			spec.Workspace = own.Workspace
+		}
+		job, _, err := s.submit(ctx, who, own.IdempotencyKey, spec)
 		if err != nil {
 			return s.refused(err)
 		}

@@ -38,6 +38,10 @@ func (f *files) PresignGet(_ context.Context, key string, _ time.Duration) (*url
 }
 func (*files) Size(context.Context, string) (int64, error) { return 100, nil }
 func (*files) Ready(context.Context) error                 { return nil }
+func (f *files) Delete(_ context.Context, key string) error {
+	f.kept.Delete(key)
+	return nil
+}
 func (f *files) Put(_ context.Context, key string, b []byte) error {
 	f.kept.Store(key, b)
 	return nil
@@ -317,4 +321,23 @@ func TestLimits(t *testing.T) {
 	slow := s.key("beta", `{"name":"slow","scopes":["read"],"limits":{"requests_per_second":0.01}}`)
 	s.want(http.StatusOK, nil, slow.Secret, "GET", "/v1/jobs", "")
 	s.want(http.StatusTooManyRequests, nil, slow.Secret, "GET", "/v1/jobs", "")
+}
+
+// A project's workspaces are its own, and only a tool that keeps them takes one.
+func TestWorkspacesStayInTheirProject(t *testing.T) {
+	s := start(t)
+	s.register("name: keep\nrevision: 1\ndescription: Keeps.\nworkspace: true\ninputs: {description: None., min: 0, max: 1, types: []}\nrun: {command: [true]}\n")
+	a, b := s.project("alpha", `{}`), s.project("beta", `{}`)
+	s.want(http.StatusAccepted, nil, a.Secret, "POST", "/v1/jobs", `{"tool":"keep","inputs":[],"workspace":"data"}`)
+	s.want(http.StatusUnprocessableEntity, nil, a.Secret, "POST", "/v1/jobs", `{"tool":"keep","inputs":[],"workspace":"../up"}`)
+	s.want(http.StatusUnprocessableEntity, nil, a.Secret, "POST", "/v1/jobs",
+		`{"tool":"copy","inputs":["`+s.upload(a)+`"],"workspace":"data"}`)
+
+	s.want(http.StatusOK, nil, a.Secret, "GET", "/v1/workspaces/data", "")
+	s.want(http.StatusNotFound, nil, b.Secret, "GET", "/v1/workspaces/data", "")
+	s.want(http.StatusNotFound, nil, b.Secret, "DELETE", "/v1/workspaces/data", "")
+	if list := s.want(http.StatusOK, nil, b.Secret, "GET", "/v1/workspaces", ""); strings.Contains(list, "data") {
+		t.Error("beta sees alpha's workspace:", list)
+	}
+	s.want(http.StatusConflict, nil, a.Secret, "DELETE", "/v1/workspaces/data", "")
 }

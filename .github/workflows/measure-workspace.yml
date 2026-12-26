@@ -1,0 +1,48 @@
+# Times the two ways a workspace could be kept between jobs, on one machine and
+# against one object store: the worker's tar.gz, and carryon v0.1.0.
+name: Measure workspaces
+
+on:
+  workflow_dispatch:
+  push: { branches: [r1-workspace], paths: [.github/workflows/measure-workspace.yml] } # until this is on main
+
+permissions: { contents: read }
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARRYON_RELEASE: https://github.com/tranlynhathao/carryon/releases/download/v0.1.0
+      # Keys for services that live for this run, bound to the loopback interface.
+      DATABASE_URL: postgresql://carryon:carryon-dev@127.0.0.1:55433/carryon
+      S3_ENDPOINT: http://127.0.0.1:58334
+      S3_ENDPOINT_HOST: 127.0.0.1:58334
+      S3_ACCESS_KEY: carryon-dev
+      S3_SECRET_KEY: carryon-dev-secret
+      CARRYON_KEY: measure-key-for-one-run
+      CARRYON_SERVER: http://127.0.0.1:58091
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { repository: tranlynhathao/carryon, ref: v0.1.0, path: carryon }
+      - uses: actions/setup-go@v7
+        with: { go-version-file: go.mod }
+      - run: docker compose up --detach --wait
+        working-directory: carryon
+      - name: Install carryon from its release, with its chunker in Rust
+        run: |
+          python3 -m venv "$RUNNER_TEMP/carryon"
+          "$RUNNER_TEMP/carryon/bin/pip" install --quiet \
+            "carryon[server] @ $CARRYON_RELEASE/carryon-0.1.0-py3-none-any.whl" \
+            "$CARRYON_RELEASE/carryon_native-0.1.0-cp312-abi3-manylinux_2_28_x86_64.whl"
+      - run: |
+          carryon="$RUNNER_TEMP/carryon/bin/carryon"
+          CARRYON_BOOTSTRAP_KEY=$CARRYON_KEY CARRYON_RATE=0 "$carryon" serve --port 58091 > server.log 2>&1 &
+          timeout 60 bash -c 'until curl -sf "$CARRYON_SERVER/healthz"; do sleep 0.5; done'
+          go run ./test/load/workspace -carryon "$carryon" -out workspace.json
+          cat workspace.json
+      - if: failure()
+        run: tail -50 server.log
+      - uses: actions/upload-artifact@v7
+        with: { name: workspace, path: workspace.json }

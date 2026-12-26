@@ -2,9 +2,13 @@
 
 The worker's sandbox is what holds the code; nothing here tries to.
 Usage: main.py <folder for the results> <code> [files...]
+
+With MILLRACE_WORKSPACE set, the code runs in that folder, which the worker
+keeps for the next job; only what this job made or changed comes back.
 """
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -32,8 +36,20 @@ class Tee(io.TextIOBase):
         sys.__stderr__.flush()
 
 
+def contents(folder: Path) -> dict[str, bytes]:
+    """The files of the folder, each by the digest of what it holds."""
+    found = {}
+    for path in sorted(folder.rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            with path.open("rb") as f:
+                found[path.relative_to(folder).as_posix()] = hashlib.file_digest(f, "sha256").digest()
+    return found
+
+
 def main(out: Path, code: str, files: list[str]) -> int:
-    folder = Path(tempfile.mkdtemp(prefix="code-"))
+    kept = os.environ.get("MILLRACE_WORKSPACE")
+    folder = Path(kept) if kept else Path(tempfile.mkdtemp(prefix="code-"))
+    before = contents(folder)
     os.chdir(folder)
     sys.argv = ["code", *files]
     said, failure = Tee(), None
@@ -52,11 +68,10 @@ def main(out: Path, code: str, files: list[str]) -> int:
         return 2
     with zipfile.ZipFile(out / "result.zip", "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("output.txt", said.kept.getvalue())
-        written = sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink())
-        for path in written:
-            name = path.relative_to(folder).as_posix()
+        written = [name for name, digest in contents(folder).items() if before.get(name) != digest]
+        for name in written:
             if name != "output.txt":
-                archive.write(path, name)
+                archive.write(folder / name, name)
     print(json.dumps({"files": len(written)}))
     return 0
 

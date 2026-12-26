@@ -19,6 +19,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/tranlynhathao/millrace/internal/workspace"
 )
 
 // Request is one job as the program sees it. Files are local paths; the
@@ -27,6 +29,11 @@ type Request struct {
 	Params json.RawMessage `json:"params"`
 	Inputs []string        `json:"inputs"`
 	Out    string          `json:"out"`
+	// Workspace is the folder kept from the project's earlier jobs, "" when the
+	// job names none, and Held what was in it. A program finds it in
+	// MILLRACE_WORKSPACE.
+	Workspace string `json:"-"`
+	Held      int64  `json:"-"`
 
 	// Say is given each line the program writes about the job while it runs,
 	// and Progress how far it says it is, in percent. Both may be nil.
@@ -162,13 +169,18 @@ func (c command) Run(ctx context.Context, r Request) (json.RawMessage, error) {
 	said := &lines{hear: r.hear}
 	cmd.Stdout, cmd.Stderr = &stdout, io.MultiWriter(&stderr, said)
 	breach := func() string { return "" }
+	write := []string{r.Out}
+	if r.Workspace != "" {
+		cmd.Env = append(cmd.Env, "MILLRACE_WORKSPACE="+r.Workspace)
+		write = append(write, r.Workspace)
+	}
 	if c.box {
 		tmp, err := os.MkdirTemp(filepath.Dir(r.Out), "tmp-")
 		if err != nil {
 			return nil, &Error{Kind: "tool_error", Message: err.Error()}
 		}
-		defer os.RemoveAll(tmp)
-		if breach, err = c.tool.isolate(cmd, tmp, r.Inputs, []string{r.Out}); err != nil {
+		defer func() { _ = workspace.Remove(tmp) }()
+		if breach, err = c.tool.isolate(cmd, tmp, r.Inputs, write, r.Held); err != nil {
 			return nil, &Error{Kind: "tool_error", Message: "sandbox: " + err.Error()}
 		}
 		cmd.WaitDelay = sandboxWait
@@ -292,7 +304,7 @@ func (s *server) Ready(ctx context.Context) error {
 	if s.folder != "" {
 		read, write, tmp, err := s.room()
 		if err == nil {
-			s.breach, err = s.tool.isolate(cmd, tmp, read, write)
+			s.breach, err = s.tool.isolate(cmd, tmp, read, write, 0)
 		}
 		if err != nil {
 			cancel()

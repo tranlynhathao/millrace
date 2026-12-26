@@ -144,6 +144,11 @@ func (s *Store) Read(ctx context.Context, key string, most int64) ([]byte, error
 	return b, nil
 }
 
+// Delete removes an object; one that is not there is no error.
+func (s *Store) Delete(ctx context.Context, key string) error {
+	return s.client.RemoveObject(ctx, s.bucket, key, minio.RemoveObjectOptions{})
+}
+
 // Upload writes a local file to an object.
 func (s *Store) Upload(ctx context.Context, key, path, contentType string) error {
 	_, err := s.client.FPutObject(ctx, s.bucket, key, path, minio.PutObjectOptions{ContentType: contentType})

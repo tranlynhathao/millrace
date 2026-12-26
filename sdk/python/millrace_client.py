@@ -66,8 +66,11 @@ class Client:
         return [place["key"] for place in places]
 
     def submit(self, tool: str, inputs: list[str], params: dict[str, Any] | None = None,
-               idempotency_key: str | None = None, cache: bool = False) -> dict[str, Any]:
+               idempotency_key: str | None = None, cache: bool = False,
+               workspace: str | None = None) -> dict[str, Any]:
         body = {"tool": tool, "inputs": inputs, "params": params or {}, "cache": cache}
+        if workspace:  # a folder the job starts with and leaves for the next
+            body["workspace"] = workspace
         return self._call("POST", "/v1/jobs", body, {"Idempotency-Key": idempotency_key or str(uuid.uuid4())})
 
     def job(self, job_id: str) -> dict[str, Any]:
@@ -105,9 +108,10 @@ class Client:
     def wait_run(self, run_id: str, timeout: float = 1800) -> dict[str, Any]:
         return self._wait(lambda: self.get_run(run_id), lambda r: r["state"] != "running", timeout)
 
-    def run(self, tool: str, paths: list[str | Path], params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def run(self, tool: str, paths: list[str | Path], params: dict[str, Any] | None = None,
+            workspace: str | None = None) -> dict[str, Any]:
         """Uploads files, submits a job and waits for it."""
-        return self.wait(self.submit(tool, self.upload(paths), params)["id"])
+        return self.wait(self.submit(tool, self.upload(paths), params, workspace=workspace)["id"])
 
     def download(self, output: dict[str, Any], path: str | Path) -> None:
         with urllib.request.urlopen(output["url"], timeout=self.timeout) as response, open(path, "wb") as f:

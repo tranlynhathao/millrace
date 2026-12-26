@@ -42,6 +42,7 @@ type Blobs interface {
 	Put(ctx context.Context, key string, content []byte) error
 	Read(ctx context.Context, key string, most int64) ([]byte, error)
 	Ready(ctx context.Context) error
+	Delete(ctx context.Context, key string) error
 }
 
 // Server serves the API.
@@ -55,6 +56,8 @@ type Server struct {
 	MaxInputBytes int64
 	UploadTTL     time.Duration
 	ResultTTL     time.Duration
+	// WorkspaceTTL is how long a workspace no job uses is kept.
+	WorkspaceTTL time.Duration
 	// RatePerSecond and Burst limit each API key that sets no rate of its own,
 	// per replica.
 	RatePerSecond float64
@@ -98,6 +101,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /v1/jobs", s.authed(access.Read, s.listJobs))
 	mux.Handle("GET /v1/jobs/{id}", s.authed(access.Read, s.getJob))
 	mux.Handle("GET /v1/jobs/{id}/log", s.authed(access.Read, s.getJobLog))
+	mux.Handle("GET /v1/workspaces", s.authed(access.Read, s.listWorkspaces))
+	mux.Handle("GET /v1/workspaces/{name}", s.authed(access.Read, s.getWorkspace))
+	mux.Handle("DELETE /v1/workspaces/{name}", s.authed(access.Submit, s.deleteWorkspace))
 	mux.Handle("GET /v1/pipelines", s.authed("", s.listPipelines))
 	mux.Handle("GET /v1/pipelines/{name}", s.authed("", s.getPipeline))
 	mux.Handle("POST /v1/pipelines", s.authed(access.Admin, s.applyPipeline))
@@ -205,11 +211,12 @@ type toolView struct {
 	Params      *jsonschema.Schema `json:"params"`
 	Outputs     []tool.Output      `json:"outputs"`
 	GPU         *tool.GPU          `json:"gpu,omitempty"`
+	Workspace   bool               `json:"workspace,omitempty"` // a job may name one
 }
 
 func viewTool(t *tool.Tool) toolView {
 	return toolView{Name: t.Name, Revision: t.Revision, Description: t.Description, Inputs: t.Inputs,
-		Params: t.Schema(), Outputs: t.Outputs, GPU: t.GPU}
+		Params: t.Schema(), Outputs: t.Outputs, GPU: t.GPU, Workspace: t.Workspace}
 }
 
 func (s *Server) listTools(w http.ResponseWriter, r *http.Request) {
@@ -366,6 +373,9 @@ func (s *Server) checkJob(ctx context.Context, who access.Principal, spec jobs.S
 	if err := errors.Join(err, t.CheckInputs(len(spec.Inputs)), spec.CheckOwner(uploadPrefix(who.Project.ID))); err != nil {
 		return spec, &refusal{title: "invalid job", detail: err.Error()}
 	}
+	if err := checkWorkspace(spec.Workspace, t.Workspace); err != nil {
+		return spec, err
+	}
 	spec.Params = params
 	most := s.MaxInputBytes
 	if t.Inputs.MaxBytes > 0 {
@@ -504,6 +514,8 @@ func (s *Server) waitingFor(ctx context.Context, project string, job jobs.Job) s
 		needs = " with " + tools[0].GPU.String()
 	}
 	switch {
+	case wait.Workspace:
+		return "the earlier jobs of its workspace, which run one at a time"
 	case wait.Pause > 0:
 		return fmt.Sprintf("another attempt, in %s", wait.Pause.Round(time.Second)+time.Second)
 	case wait.KeyFull:
