@@ -44,15 +44,19 @@ func recordCosmos(ctx context.Context, out string) error {
 	if err != nil {
 		return err
 	}
-	// The workers register their tools when they start.
-	for {
+	// The workers register their tools when they start, so it may take a moment.
+	said := ""
+	for until := time.Now().Add(3 * time.Minute); ; time.Sleep(time.Second) {
 		if _, err = person.ApplyPipeline(ctx, manifest); err == nil {
 			break
 		}
-		if ctx.Err() != nil {
+		if time.Now().After(until) || ctx.Err() != nil {
 			return err
 		}
-		time.Sleep(time.Second)
+		if err.Error() != said {
+			said = err.Error()
+			log.Print("not applied yet: ", said)
+		}
 	}
 	run, err := person.SubmitRun(ctx, uuid.NewString(), "worldcheck", nil, nil)
 	if err != nil {

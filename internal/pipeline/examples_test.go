@@ -9,7 +9,8 @@ import (
 	"github.com/tranlynhathao/millrace/internal/tool"
 )
 
-// Every example parses, and fits the tools of this repository as they are.
+// Every example parses, and is taken by the API: it fits the tools of this
+// repository before any parameter is given.
 func TestTheExamplesFitTheirTools(t *testing.T) {
 	tools := map[string]*tool.Tool{}
 	manifests, err := filepath.Glob("../../tools/*/tool.yaml")
@@ -44,12 +45,8 @@ func TestTheExamplesFitTheirTools(t *testing.T) {
 		if err != nil {
 			t.Fatal(path, err)
 		}
-		params, err := p.CheckParams(nil)
-		if err != nil {
-			params = nil // a parameter that has no default
-		}
 		for _, files := range []int{p.Inputs.Min, p.Inputs.Max} {
-			if err := p.Check(tools, params, files); err != nil {
+			if err := p.Check(tools, nil, files); err != nil {
 				t.Error(path, err)
 			}
 		}
