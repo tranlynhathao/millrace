@@ -67,6 +67,7 @@ func recordCosmos(ctx context.Context, out string) error {
 			return err
 		}
 		if run.State != "running" {
+			printLogs(ctx, person, run)
 			return fmt.Errorf("run %s is %s before anyone was asked: %+v", run.ID, run.State, run.Steps)
 		}
 		for _, s := range run.Steps {
@@ -82,6 +83,7 @@ func recordCosmos(ctx context.Context, out string) error {
 		return err
 	}
 	if run.State != "succeeded" {
+		printLogs(ctx, person, run)
 		return fmt.Errorf("run %s ended %s: %+v", run.ID, run.State, run.Steps)
 	}
 
@@ -144,6 +146,22 @@ func recordCosmos(ctx context.Context, out string) error {
 	}{time.Now().UTC().Truncate(time.Second), machine(), since(run.FinishedAt), steps, summary, report}
 	log.Printf("done after %d ms: %s", result.MS, summary)
 	return write(filepath.Join(out, "cosmos.json"), result)
+}
+
+// printLogs prints the logs of the steps that did not succeed.
+func printLogs(ctx context.Context, person *client.Client, run client.Run) {
+	for _, s := range run.Steps {
+		if s.Job == "" || s.State == "succeeded" {
+			continue
+		}
+		lines, _, err := person.Log(ctx, s.Job, 0)
+		if err != nil {
+			log.Print(s.ID, ": ", err)
+		}
+		for _, l := range lines {
+			log.Print(s.ID, ": ", l.Text)
+		}
+	}
 }
 
 func unzipped(packed []byte, name string) (string, error) {
