@@ -1,0 +1,68 @@
+{
+ "recorded": "2026-12-26T04:57:19Z",
+ "machine": "a GitHub Actions machine with 4 CPU cores (amd64)",
+ "ms": 408480,
+ "steps": [
+  {
+   "id": "sample",
+   "from": 7,
+   "to": 2230
+  },
+  {
+   "id": "detect",
+   "from": 2240,
+   "to": 397819,
+   "parts": [
+    {
+     "from": 117204,
+     "to": 346360,
+     "state": "succeeded"
+    },
+    {
+     "from": 2244,
+     "to": 228333,
+     "state": "succeeded"
+    },
+    {
+     "from": 228338,
+     "to": 397819,
+     "state": "succeeded"
+    },
+    {
+     "from": 2240,
+     "to": 117199,
+     "state": "succeeded"
+    }
+   ]
+  },
+  {
+   "id": "judge",
+   "from": 397826,
+   "to": 403692
+  },
+  {
+   "id": "check",
+   "from": 403692,
+   "to": 408303
+  },
+  {
+   "id": "report",
+   "from": 408311,
+   "to": 408480
+  }
+ ],
+ "judged": {
+  "people": {
+   "found": 0,
+   "looks": 35
+  },
+  "videos": 7,
+  "objects": 42,
+  "vehicles": {
+   "found": 131,
+   "looks": 231
+  },
+  "attribution": "Videos and labels: NVIDIA PhysicalAI-Autonomous-Vehicle-Cosmos-Drive-Dreams, CC BY 4.0. Built on NVIDIA Cosmos."
+ },
+ "report": "# Drawn of what the labels have\n\n| Weather | People | Vehicles |\n|---|---|---|\n| Foggy | 0 of 5 | 18 of 33 |\n| Golden_hour | 0 of 5 | 16 of 33 |\n| Morning | 0 of 5 | 20 of 33 |\n| Night | 0 of 5 | 17 of 33 |\n| Rainy | 0 of 5 | 23 of 33 |\n| Snowy | 0 of 5 | 20 of 33 |\n| Sunny | 0 of 5 | 17 of 33 |\n\nShare of the looks at an object, in one frame, in which the detector found it. The detector\nitself misses some, which worldgauge's own numbers correct for and these do not.\n\nVideos and labels: NVIDIA PhysicalAI-Autonomous-Vehicle-Cosmos-Drive-Dreams, CC BY 4.0.\nBuilt on NVIDIA Cosmos.\n"
+}
