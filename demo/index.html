@@ -13,6 +13,7 @@
     <script type="module" src="fair.js"></script>
     <script type="module" src="approval.js"></script>
     <script type="module" src="sandbox.js"></script>
+    <script type="module" src="cosmos.js"></script>
   </head>
   <body>
     <header>
@@ -138,6 +139,42 @@
           <dd id="refused"></dd>
         </dl>
         <p id="approved"></p>
+      </section>
+
+      <section class="cosmos" aria-labelledby="drawn">
+        <h2 id="drawn">A generated video, checked against its scene</h2>
+        <p>
+          NVIDIA's Cosmos turns a labelled 3D scene into driving video. A pipeline takes the videos of one stretch of road,
+          finds the people and vehicles in them in four parts, two at a time, compares them with the labels, and waits for
+          a person before it reports. The comparing is <a href="https://github.com/tranlynhathao/worldgauge">worldgauge</a>;
+          the steps are in <a href="https://github.com/tranlynhathao/millrace/tree/main/examples/cosmos">examples/cosmos</a>.
+        </p>
+        <ol id="cosmos-times" class="times"></ol>
+        <div class="sides">
+          <figure>
+            <img src="runs/cosmos.jpg" width="640" height="360" alt="A foggy motorway from a car. A red box at the left edge marks where the labels put a person; inside it there is none, and a figure in orange stands higher up.">
+            <figcaption>The red box is where the labels put a person. This video has a figure higher up, not there.</figcaption>
+          </figure>
+          <div>
+            <table>
+              <caption>Looks in which the detector found an object</caption>
+              <thead><tr><th scope="col">Weather</th><th scope="col">People</th><th scope="col">Vehicles</th></tr></thead>
+              <tbody id="cosmos-table"></tbody>
+            </table>
+          </div>
+        </div>
+        <p id="cosmos-total"></p>
+        <p>
+          This checks one stretch, not Cosmos: the counts are what the detector found, not corrected for what it misses.
+          worldgauge's own measurement, over 20 stretches, is the one to quote.
+        </p>
+        <p id="cosmos-ran"></p>
+        <p>
+          Video and labels: NVIDIA
+          <a href="https://huggingface.co/datasets/nvidia/PhysicalAI-Autonomous-Vehicle-Cosmos-Drive-Dreams">PhysicalAI-Autonomous-Vehicle-Cosmos-Drive-Dreams</a>,
+          CC BY 4.0; the picture is cropped from a frame and marked. Built on NVIDIA Cosmos. Detector:
+          <a href="https://huggingface.co/ustc-community/dfine-xlarge-obj2coco">D-FINE-X</a>, Apache-2.0.
+        </p>
       </section>
 
       <section class="pipeline" aria-labelledby="steps">
