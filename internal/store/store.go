@@ -376,6 +376,7 @@ type Done struct {
 // overwrite the new owner's outcome. When the job is a step of a run, the
 // steps that waited for it are created in the same transaction.
 func (s *Store) Succeed(ctx context.Context, id uuid.UUID, epoch int64, done Done) (bool, error) {
+	done.Result = storableJSON(done.Result)
 	files, err := json.Marshal(done.Outputs)
 	if err != nil {
 		return false, err
@@ -404,7 +405,7 @@ func (s *Store) end(ctx context.Context, update string, saved *SavedWorkspace, l
 	if last != nil {
 		progress, lines = &last.Progress, last.Lines
 	}
-	args = append(args, progress, lines)
+	args = append(args, progress, storableLines(lines))
 	update = strings.Replace(update, "{progress}", fmt.Sprintf("coalesce($%d, progress)", len(args)-1), 1)
 	sql := fmt.Sprintf(`WITH ended AS (%s RETURNING state::text AS state, run_id, id, project_id, tool, attempts,
 			coalesce(error_kind, '') AS kind, coalesce(error, '') AS message),
@@ -453,6 +454,7 @@ func (s *Store) end(ctx context.Context, update string, saved *SavedWorkspace, l
 // log, when given, is written with it.
 func (s *Store) Fail(ctx context.Context, id uuid.UUID, epoch int64, permanent bool, kind, message string,
 	pause time.Duration, last ...*Tail) (jobs.State, bool, error) {
+	message = storable(message)
 	var tail *Tail
 	if len(last) > 0 {
 		tail = last[0]

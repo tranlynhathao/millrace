@@ -100,6 +100,10 @@ import os; print("link kept:", os.path.lexists("stolen"))`)
 	if done.State != "succeeded" {
 		t.Fatalf("second: %s: %s", done.State, done.Error)
 	}
+	// What the code printed is in the result too, for a caller that reads no files.
+	if !strings.Contains(string(done.Result), "link kept: False") {
+		t.Errorf("the result is %s", done.Result)
+	}
 	files := unpacked(t, download(ctx, t, done, "result.zip"))
 	if files["output.txt"] != "41.5\nlink kept: False\n" || files["data/readings.txt"] != "41.5\n44.0\n" {
 		t.Errorf("the second call got %q", files)
